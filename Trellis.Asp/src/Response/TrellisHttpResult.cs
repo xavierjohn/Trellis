@@ -113,7 +113,7 @@ internal sealed class TrellisHttpResult<TDomain, TBody> :
         if (_options.EvaluatePreconditions)
         {
             var method = httpContext.Request.Method;
-            if (HttpMethods.IsGet(method) || HttpMethods.IsHead(method))
+            if (ConditionalRequestEvaluator.IsConditionalReadMethod(method))
             {
                 var metadata = BuildMetadataForEvaluation(etag, lastModified);
                 if (metadata is not null)

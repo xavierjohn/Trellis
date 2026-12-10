@@ -179,6 +179,23 @@ public sealed class PagedResponseOptionsTests
         ctx.Response.Headers.CacheControl.ToString().Should().Be("public, max-age=300");
     }
 
+    [Fact]
+    public async Task EvaluatePreconditions_returns_304_for_QUERY_when_If_None_Match_matches()
+    {
+        var ctx = NewContext();
+        ctx.Request.Method = HttpMethods.Query;
+        ctx.Request.Headers["If-None-Match"] = "\"page-2\"";
+        var r = Result.Ok(SamplePage());
+
+        await r.ToHttpResponse(
+                (_, _) => "/todos?cursor=next",
+                t => t,
+                o => o.WithETag(p => $"page-{p.Items.Count}").EvaluatePreconditions())
+            .ExecuteAsync(ctx);
+
+        ctx.Response.StatusCode.Should().Be(StatusCodes.Status304NotModified);
+    }
+
     // ---------- Conditional GET: 412 Precondition Failed ----------
 
     [Fact]

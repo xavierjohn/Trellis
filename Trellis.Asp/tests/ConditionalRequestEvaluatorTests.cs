@@ -515,4 +515,34 @@ public class ConditionalRequestEvaluatorTests
     }
 
     #endregion
+
+    #region QUERY (RFC 10008: conditional requests behave as for GET)
+
+    [Fact]
+    public void Evaluate_IfNoneMatch_QueryMatch_ReturnsNotModified()
+    {
+        var request = new DefaultHttpContext().Request;
+        request.Method = HttpMethods.Query;
+        request.Headers[HeaderNames.IfNoneMatch] = "\"abc123\"";
+
+        var decision = ConditionalRequestEvaluator.Evaluate(request, RepresentationMetadata.WithStrongETag("abc123"));
+
+        decision.Should().Be(ConditionalDecision.NotModified);
+    }
+
+    [Fact]
+    public void Evaluate_IfModifiedSince_QueryNotModified_ReturnsNotModified()
+    {
+        var lastModified = new DateTimeOffset(2026, 1, 15, 10, 30, 0, TimeSpan.Zero);
+        var request = new DefaultHttpContext().Request;
+        request.Method = HttpMethods.Query;
+        request.Headers[HeaderNames.IfModifiedSince] = lastModified.ToString("R");
+        var metadata = RepresentationMetadata.Create().SetLastModified(lastModified).Build();
+
+        var decision = ConditionalRequestEvaluator.Evaluate(request, metadata);
+
+        decision.Should().Be(ConditionalDecision.NotModified);
+    }
+
+    #endregion
 }

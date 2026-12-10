@@ -482,7 +482,7 @@ internal sealed class PagedSuccessHeaderWrapper(
         if (evaluatePreconditions)
         {
             var method = httpContext.Request.Method;
-            if (HttpMethods.IsGet(method) || HttpMethods.IsHead(method))
+            if (ConditionalRequestEvaluator.IsConditionalReadMethod(method))
             {
                 var metadata = BuildMetadataForEvaluation(etag, lastModified);
                 if (metadata is not null)

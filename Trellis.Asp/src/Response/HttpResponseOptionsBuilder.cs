@@ -372,7 +372,7 @@ public sealed class HttpResponseOptionsBuilder<TDomain>
     /// <summary>
     /// Honors RFC 9110 conditional request headers (<c>If-Match</c>, <c>If-Unmodified-Since</c>,
     /// <c>If-None-Match</c>, <c>If-Modified-Since</c>) on the response side. Only meaningful for
-    /// safe methods (GET/HEAD); on unsafe methods the precondition must be evaluated *before* the mutation.
+    /// read methods (GET, HEAD and QUERY); on unsafe methods the precondition must be evaluated *before* the mutation.
     /// </summary>
     public HttpResponseOptionsBuilder<TDomain> EvaluatePreconditions()
     {
