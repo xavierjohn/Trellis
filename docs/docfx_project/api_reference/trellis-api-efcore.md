@@ -941,7 +941,7 @@ leaves the entity unchanged. Their columns live in the declaring type's table.
 |---|---|
 | `Money Total` | `Total` (`decimal(18,3)`), `TotalCurrency` |
 | `Address ShippingAddress` | `ShippingAddress_{Member}` |
-| Nested value, e.g. `Location.DeliveryFee` | `{Property}_DeliveryFee`, `{Property}_DeliveryFeeCurrency` |
+| Nested value, e.g. a `DeliveryFee` inside a composite | `{Property}_DeliveryFee`, `{Property}_DeliveryFeeCurrency` |
 | `partial Maybe<Money> Discount` | nullable `Discount`, `DiscountCurrency` |
 | `partial Maybe<Address> BillingAddress` | nullable `BillingAddress_{Member}`; all `NULL` means none |
 | Optional composite with no required member of its own (all optional, or made only of other values) | the same, plus `{Property}_Discriminator` (the value type's class name when present), which tells an empty value from none. A value with its own `Discriminator` member uses `{Property}_TrellisDiscriminator`. |

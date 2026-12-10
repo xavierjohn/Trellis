@@ -96,6 +96,17 @@ ShippingAddress_PostalCode
 ShippingAddress_Country
 Destination_DeliveryFee
 Destination_DeliveryFeeCurrency
+TotalCurrency
+Discount
+DiscountCurrency
+Car_Price
+Boat_Price
+Details_Price
+Contact__nickname
+Contact_Nickname
+Where_City
+Quote_Fee
+Quote_Where_City
 
 # --- Database table/schema identifiers, documented as strings rather than types.
 TrellisOutboxMessages
