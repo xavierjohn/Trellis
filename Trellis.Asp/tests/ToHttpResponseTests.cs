@@ -352,4 +352,20 @@ public sealed class ToHttpResponseTests
         await ar.Result!.ExecuteResultAsync(actionContext);
         ctx.Response.StatusCode.Should().Be(200);
     }
+
+    [Theory]
+    [InlineData("QUERY", 304)]
+    [InlineData("POST", 200)]
+    public async Task ToHttpResponse_EvaluatePreconditions_MatchingIfNoneMatch_AnswersByMethod(string method, int expected)
+    {
+        var ctx = NewContext();
+        ctx.Request.Method = method;
+        ctx.Request.Headers.IfNoneMatch = "\"abc\"";
+        var r = Result.Ok(new Todo(1, "hi", "abc"));
+
+        await r.ToHttpResponse(TodoResponse.From, o => o.WithETag(t => t.ETag).EvaluatePreconditions())
+            .ExecuteAsync(ctx);
+
+        ctx.Response.StatusCode.Should().Be(expected);
+    }
 }

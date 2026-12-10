@@ -39,7 +39,7 @@ app.MapGet("/orders/{id:guid}", async (Guid id, IMediator mediator, Cancellation
         .WithETag(o => o.ETag)                         // strong ETag from aggregate
         .WithLastModified(o => o.LastModified)         // RFC 1123
         .Vary("Accept", "Accept-Language")
-        .EvaluatePreconditions());                     // 304 / 412 handling on GET and HEAD
+        .EvaluatePreconditions());                     // 304 / 412 handling on GET, HEAD and QUERY
 });
 
 app.Run();

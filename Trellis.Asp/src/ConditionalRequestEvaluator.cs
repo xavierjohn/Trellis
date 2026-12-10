@@ -11,7 +11,7 @@ internal enum ConditionalDecision
 {
     /// <summary>Preconditions satisfied — proceed with the method.</summary>
     PreconditionsSatisfied,
-    /// <summary>Return 304 Not Modified (GET/HEAD only).</summary>
+    /// <summary>Return 304 Not Modified (GET/HEAD/QUERY only).</summary>
     NotModified,
     /// <summary>Return 412 Precondition Failed.</summary>
     PreconditionFailed,
@@ -47,7 +47,7 @@ internal static class ConditionalRequestEvaluator
         failedKind = null;
         var typedHeaders = request.GetTypedHeaders();
         var method = request.Method;
-        var isSafeMethod = HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
+        var isRead = IsConditionalReadMethod(method);
 
         // Step 1: If-Match (RFC §13.1.1 / §13.2.2 step 1)
         var ifMatch = typedHeaders.IfMatch;
@@ -80,8 +80,8 @@ internal static class ConditionalRequestEvaluator
         {
             if (EvaluateIfNoneMatch(ifNoneMatch, metadata))
             {
-                if (isSafeMethod)
-                    return ConditionalDecision.NotModified;   // GET/HEAD -> 304
+                if (isRead)
+                    return ConditionalDecision.NotModified;   // GET/HEAD/QUERY -> 304
 
                 failedKind = PreconditionKind.IfNoneMatch;
                 return ConditionalDecision.PreconditionFailed; // Unsafe -> 412
@@ -90,8 +90,8 @@ internal static class ConditionalRequestEvaluator
         }
         else
         {
-            // Step 4: If-Modified-Since (only when If-None-Match absent, GET/HEAD only)
-            if (isSafeMethod)
+            // Step 4: If-Modified-Since (only when If-None-Match absent, GET/HEAD/QUERY only)
+            if (isRead)
             {
                 var ifModifiedSince = typedHeaders.IfModifiedSince;
                 if (ifModifiedSince.HasValue && metadata.LastModified.HasValue)
@@ -104,6 +104,10 @@ internal static class ConditionalRequestEvaluator
 
         return ConditionalDecision.PreconditionsSatisfied;
     }
+
+    // RFC 10008 §2.6 gives QUERY the same conditional-request semantics as GET.
+    internal static bool IsConditionalReadMethod(string method) =>
+        HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsQuery(method);
 
     // If-Match uses strong comparison; wildcard matches any current entity
     private static bool EvaluateIfMatch(IList<EntityTagHeaderValue> ifMatch, RepresentationMetadata metadata)

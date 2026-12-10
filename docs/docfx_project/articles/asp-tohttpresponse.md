@@ -19,7 +19,7 @@ audience: [developer]
 | Project the response body separately from the domain value | `result.ToHttpResponse(body: domain => dto, configure: opts => ...)` | [Body projection](#body-projection) |
 | Map `Result<WriteOutcome<T>>` to RFC 9110 write semantics | `result.ToHttpResponse(opts => opts.CreatedAtRoute(...))` | [Created responses](#created-responses), [WriteOutcome variants](#writeoutcomet-variants) |
 | Wrap as MVC `ActionResult<T>` | Chain `.AsActionResult<T>()` / `.AsActionResultAsync<T>()` | [MVC adapter](#mvc-adapter) |
-| Add ETag / `Last-Modified` and honor conditional `GET`/`HEAD` | `opts.WithETag(...).WithLastModified(...).EvaluatePreconditions()` | [ETag and conditional requests](#etag-and-conditional-requests) |
+| Add ETag / `Last-Modified` and honor conditional `GET`/`HEAD`/`QUERY` | `opts.WithETag(...).WithLastModified(...).EvaluatePreconditions()` | [ETag and conditional requests](#etag-and-conditional-requests) |
 | Set per-endpoint `Cache-Control` | `opts.WithCacheControl(CacheControl.NoStore())` / `opts.WithCacheControl(CacheControl.Public(TimeSpan.FromMinutes(5)))` / `opts.WithCacheControl(t => …)` | [Cache-Control](#cache-control) |
 | Honor `Prefer: return=minimal` / `return=representation` | `opts.HonorPrefer()` | [Prefer header](#prefer-header) |
 | Parse pagination query input without collapsing `?cursor=` into absence | `Request.TryCreatePageRequest()` | [Pagination](#pagination) |
@@ -67,7 +67,7 @@ Full signatures: [trellis-api-asp.md](../api_reference/trellis-api-asp.md).
 | `WithLocation(name, Func<T, RouteValueDictionary>)` | Adds a named-route Location without changing the normal 2xx status. |
 | `WithRouteValueResolver(key, Func<HttpContext, string?>)` | Applies request-based values after the domain selector; `null` preserves the existing value. |
 | `WithLocationRouteResolver(Action<LocationRouteContext>)` | Optional destination-aware callback after the selector and all legacy resolvers. Receives the final destination and a mutable per-execution copy; last registration wins and errors propagate. |
-| `EvaluatePreconditions()` | On `GET`/`HEAD`, evaluates `If-Match`, `If-Unmodified-Since`, `If-None-Match`, `If-Modified-Since` against the configured ETag/`Last-Modified`. **Not on by default.** |
+| `EvaluatePreconditions()` | On `GET`/`HEAD`/`QUERY`, evaluates `If-Match`, `If-Unmodified-Since`, `If-None-Match`, `If-Modified-Since` against the configured ETag/`Last-Modified`. **Not on by default.** |
 | `HonorPrefer()` | Honors RFC 7240 `Prefer: return=minimal` / `return=representation`. Always emits `Vary: Prefer`; emits `Preference-Applied` only when honored. **Not on by default.** |
 | `WithErrorMapping(Func<Error, int>)` | Per-call error → status mapper. Highest precedence. |
 | `WithErrorMapping<TError>(int status)` | Per-call override for a single error type. |
@@ -155,7 +155,7 @@ Selectors (`WithETag`, `WithLastModified`, `Created(Func<T, string>)`, etc.) alw
 
 ## ETag and conditional requests
 
-`EvaluatePreconditions()` opts in to RFC 9110 evaluation on safe methods (`GET`, `HEAD`). Pair it with `WithETag` and/or `WithLastModified`:
+`EvaluatePreconditions()` opts in to RFC 9110 evaluation on read methods (`GET`, `HEAD`, `QUERY`). Pair it with `WithETag` and/or `WithLastModified`:
 
 ```csharp
 app.MapGet("/todos/{id:guid}", async (Guid id, ITodoService svc, CancellationToken ct) =>
@@ -165,7 +165,7 @@ app.MapGet("/todos/{id:guid}", async (Guid id, ITodoService svc, CancellationTok
         .EvaluatePreconditions()));
 ```
 
-Evaluation order (per `ConditionalRequestEvaluator`): `If-Match` → `If-Unmodified-Since` → `If-None-Match` → `If-Modified-Since`. Failed `If-Match` / `If-Unmodified-Since` → `412 Precondition Failed`; failed `If-None-Match` / `If-Modified-Since` on `GET`/`HEAD` → `304 Not Modified`. On unsafe methods, evaluate the precondition **before** the mutation (see [`integration-aspnet.md`](integration-aspnet.md#conditional-requests)).
+Evaluation order (per `ConditionalRequestEvaluator`): `If-Match` → `If-Unmodified-Since` → `If-None-Match` → `If-Modified-Since`. Failed `If-Match` / `If-Unmodified-Since` → `412 Precondition Failed`; failed `If-None-Match` / `If-Modified-Since` on `GET`/`HEAD`/`QUERY` → `304 Not Modified`. On unsafe methods, evaluate the precondition **before** the mutation (see [`integration-aspnet.md`](integration-aspnet.md#conditional-requests)).
 
 ## Cache-Control
 

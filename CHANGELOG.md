@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed - conditional requests on `QUERY`
+
+`EvaluatePreconditions()` now treats `QUERY` like `GET` and `HEAD`, as [RFC 10008](https://www.rfc-editor.org/rfc/rfc10008) specifies,
+for single and paged responses. A matching `If-None-Match` or `If-Modified-Since` returns `304 Not Modified`, and a failing `If-Match`
+or `If-Unmodified-Since` returns `412 Precondition Failed`. Previously the headers were ignored and the full response was sent.
+
 ### Added - `Trellis.Asp.OpenApi` and pagination metadata
 
 `[Pagination]` (MVC actions and controllers) and `.WithPagination()` (Minimal API endpoints and groups) in `Trellis.Asp` declare cursor
