@@ -71,7 +71,7 @@ A precompiled exhaustive switch can throw `SwitchExpressionException` when given
 case; replacing only the runtime package is not sufficient.
 
 Source generators and analyzers remain `netstandard2.0` compiler-host components built
-against Roslyn 5.9. Older compiler hosts report `CS9057` and skip them. This host target
+against Roslyn 5.12. Older compiler hosts report `CS9057` and skip them. This host target
 does not lower the runtime libraries' .NET 11 requirement.
 
 ## Quick Start

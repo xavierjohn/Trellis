@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - dependency updates; analyzers and generators require Roslyn 5.12
+
+Source generators and analyzers are now compiled against Roslyn `5.12.0` (was `5.9.0`), the compiler in the .NET `11.0.100` SDK.
+An older compiler host reports `CS9057` and skips them.
+
+Package dependency floors move to the .NET and EF Core `11.0.1` patches, `Microsoft.Extensions.TimeProvider.Testing` `11.1.0`
+(`Trellis.Testing.AspNetCore` and `Trellis.Testing.Worker`) and `Microsoft.Azure.Cosmos` `3.65.0` (`Trellis.Asp.Idempotency.Cosmos`).
+A project that directly references an older version of one of these can fail restore with `NU1605`; raise that reference.
+
+This repository also pins `Microsoft.Bcl.Cryptography` `11.0.1` for GHSA-jhxf-6qff-p2jg. No Trellis package depends on it, so the pin
+does not flow to consumers. Documentation CI builds with DocFX `2.82.0`.
+`Trellis.Testing.Idempotency` now depends on `xunit.v3.extensibility.core` `4.0.4`, so consuming test projects need `xunit.v3` `4.0.4` or later.
+
 ### Changed - .NET 11 package compatibility baseline
 
 All 23 packable packages now validate against the published `3.0.0-alpha.721`

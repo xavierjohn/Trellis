@@ -55,7 +55,7 @@ jobs:
       run: dotnet build --no-restore -c Release
 
     - name: Install DocFX
-      run: dotnet tool update -g docfx --version 2.81.0 --framework net11.0
+      run: dotnet tool update -g docfx --version 2.82.0 --framework net11.0
 
     - name: Gate stale v1 Error.X(...) factory references
       shell: bash

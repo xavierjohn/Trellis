@@ -7,7 +7,7 @@
     <TrellisApiRefName>authorization</TrellisApiRefName>
   </PropertyGroup>
   <!--
-    DocFX 2.80.1 runs the source generator itself. Exclude output left by the old
+    DocFX 2.82.0 runs the source generator itself. Exclude output left by the old
     on-disk metadata workaround in existing checkouts to avoid duplicate declarations.
   -->
   <ItemGroup>

@@ -7,7 +7,7 @@ adding native SDK dependencies to the base ASP and ServiceDefaults packages.
 ## Installation
 
 ```bash
-dotnet add package Microsoft.AspNetCore.OpenApi --version 11.0.0
+dotnet add package Microsoft.AspNetCore.OpenApi --version 11.0.1
 dotnet add package Trellis.Asp.OpenApi
 ```
 
