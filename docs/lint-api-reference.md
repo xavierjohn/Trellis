@@ -26,10 +26,10 @@ The target quotes the executable and script paths, still fails the build for lin
 
 ## DocFX site build
 
-Both CI workflows pin DocFX to 2.80.1, whose Roslyn host runs the Trellis source generators directly. Use the same version locally:
+Both CI workflows pin DocFX to 2.82.0, whose Roslyn host runs the Trellis source generators directly. Use the same version locally:
 
 ```powershell
-dotnet tool update -g docfx --version 2.80.1
+dotnet tool update -g docfx --version 2.82.0
 dotnet build Trellis.slnx -c Release
 docfx docs/docfx_project/docfx.json --warningsAsErrors
 pwsh docs/test-cookbook-navigation.ps1

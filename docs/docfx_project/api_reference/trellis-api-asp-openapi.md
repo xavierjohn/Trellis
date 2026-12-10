@@ -49,7 +49,7 @@ parameter declarations instead. See also the
 The host must directly reference `Microsoft.AspNetCore.OpenApi` 11.x as well as this adapter:
 
 ```bash
-dotnet add package Microsoft.AspNetCore.OpenApi --version 11.0.0
+dotnet add package Microsoft.AspNetCore.OpenApi --version 11.0.1
 dotnet add package Trellis.Asp.OpenApi
 ```
 

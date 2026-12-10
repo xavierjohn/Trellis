@@ -41,7 +41,7 @@ internal sealed record RecipeLinkFinding(string Rule, int Line, string Message);
 /// </summary>
 internal static class RecipeLinkAudit
 {
-    // The Markdig extensions DocFX 2.80.1 enables in UseDocfxExtensions (docfx.json sets no markdigExtensions), so the
+    // The Markdig extensions DocFX 2.82.0 enables in UseDocfxExtensions (docfx.json sets no markdigExtensions), so the
     // audit parses text the way the site renders it: ~~21~~ is strikethrough, $21$ is math. DocFX's own extensions
     // (xref, include, tabs, containers) add no recipe-number text and are not reproduced. Front matter is Markdig's,
     // and source locations are precise so a finding names its line.

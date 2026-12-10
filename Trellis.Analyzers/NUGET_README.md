@@ -7,7 +7,7 @@ Roslyn analyzers that keep Trellis usage safe, idiomatic, and review-friendly.
 ## Requirements
 
 Trellis runtime libraries require **.NET SDK 11.0.100 or later**. The analyzers remain
-`netstandard2.0` components compiled against Roslyn 5.9 and need a Roslyn 5.9+ compiler
+`netstandard2.0` components compiled against Roslyn 5.12 and need a Roslyn 5.12+ compiler
 host. Older hosts report `CS9057` and skip the `TRLS` diagnostics.
 
 ## Installation

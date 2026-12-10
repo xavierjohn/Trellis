@@ -7,7 +7,7 @@ or adding OpenAPI dependencies to `Trellis.Asp` or `Trellis.ServiceDefaults`.
 ## Installation
 
 ```bash
-dotnet add package Microsoft.AspNetCore.OpenApi --version 11.0.0
+dotnet add package Microsoft.AspNetCore.OpenApi --version 11.0.1
 dotnet add package Trellis.Asp.OpenApi
 ```
 
