@@ -7,13 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - `Trellis.Asp.OpenApi` and pagination metadata
+
+`[Pagination]` (MVC actions and controllers) and `.WithPagination()` (Minimal API endpoints and groups) in `Trellis.Asp` declare cursor
+and limit names, sizes and policy without binding or parsing the request. The new optional `Trellis.Asp.OpenApi` package describes them
+in native ASP.NET Core OpenAPI documents: register `TrellisPaginationOperationTransformer` in each participating document's `AddOpenApi`
+callback. `AddTrellisAsp()` and `UseAsp()` do not enable it.
+
+### Added - strict Development actor header validation
+
+`app.UseDevelopmentActorHeaderValidation()` answers an invalid supplied `X-Test-Actor` header with a 400 Problem Details response
+(`development-actor.header.invalid`). The middleware is opt-in, throws `InvalidOperationException` if enabled outside Development, and does not change behavior for an
+absent header.
+
+Without the middleware too, `DevelopmentActorProvider` now treats duplicate property names at any depth as a malformed header: it
+throws by default, or uses the default actor when `ThrowOnMalformedHeader` is `false`.
+
+### Added - local inbox delivery
+
+`UseLocalInboxDelivery()` / `AddLocalInboxDelivery()` deliver integration outbox rows through the registered inbox without a broker,
+keeping the message ID and metadata. Handler and database failures are retried by the outbox relay instead of being logged and
+swallowed. It requires an unkeyed `IInboxDispatcher`, which a Generic Host checks at startup. A new message with no local handler
+fails, is retried and can be parked. It cannot be combined with a broker or other custom unkeyed publisher.
+
+### Added - single-parameter inbox lookup
+
+`InboxOptions.UseSingleParameterForFilterUnprocessed` (off by default) makes `IInboxStore.FilterUnprocessedAsync` send the candidate
+message IDs to the database as one parameter. It requires SQL Server or Azure SQL (not Azure Synapse) at compatibility level 130 or later.
+
+### Changed - `WhereEquals` rejects null; conditional-read selectors run once
+
+`WhereEquals` now throws `ArgumentNullException` for a null value instead of matching rows with no value; use `WhereNone`. On
+conditional reads, the ETag and Last-Modified selectors now run at most once per response, so the precondition check uses the values
+that are emitted.
+
+### Changed - fewer allocations on hot paths
+
+Allocation and query overhead is reduced across Core, ASP.NET Core, HTTP, EF Core, Mediator, validation, primitives, authorization,
+state machine, messaging, API versioning and testing helpers. `Trellis.Asp` no longer depends on
+`Microsoft.Extensions.DependencyModel`; reference it directly if your project relied on getting it transitively.
+
+### Fixed - Azure Service Bus publisher registration wording
+
+Documentation and XML comments only. `AddAzureServiceBusIntegrationEventPublisher` replaces unkeyed `IIntegrationEventPublisher`
+registrations; keyed registrations are preserved and the outbox relay does not use them.
+
 ### Changed - dependency updates; analyzers and generators require Roslyn 5.12
 
 Source generators and analyzers are now compiled against Roslyn `5.12.0` (was `5.9.0`), the compiler in the .NET `11.0.100` SDK.
 An older compiler host reports `CS9057` and skips them.
 
 Package dependency floors move to the .NET and EF Core `11.0.1` patches, `Microsoft.Extensions.TimeProvider.Testing` `11.1.0`
-(`Trellis.Testing.AspNetCore` and `Trellis.Testing.Worker`) and `Microsoft.Azure.Cosmos` `3.65.0` (`Trellis.Asp.Idempotency.Cosmos`).
+(`Trellis.Testing.AspNetCore` and `Trellis.Testing.Worker`), `Microsoft.Azure.Cosmos` `3.65.0` (`Trellis.Asp.Idempotency.Cosmos`),
+`OpenTelemetry.Api` `1.21.0` (`Trellis.Core`), `Stateless` `5.21.0` (`Trellis.StateMachine`) and `Microsoft.Identity.Client` `4.93.0`
+(`Trellis.Testing.AspNetCore`).
 A project that directly references an older version of one of these can fail restore with `NU1605`; raise that reference.
 
 This repository also pins `Microsoft.Bcl.Cryptography` `11.0.1` for GHSA-jhxf-6qff-p2jg. No Trellis package depends on it, so the pin
@@ -22,7 +69,7 @@ does not flow to consumers. Documentation CI builds with DocFX `2.82.0`.
 
 ### Changed - .NET 11 package compatibility baseline
 
-All 23 packable packages now validate against the published `3.0.0-alpha.721`
+All 23 previously published packages now validate against the published `3.0.0-alpha.721`
 baseline. Retired the 22 `PKV006` suppressions for `net10.0`: runtime packages
 deliberately require .NET 11 and no longer ship .NET 10 assets, as already reflected
 in the new baseline. The analyzer package continues to target .NET Standard 2.0.

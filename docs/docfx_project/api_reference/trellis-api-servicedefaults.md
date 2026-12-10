@@ -453,7 +453,7 @@ The complete, authoritative classification lives in `Trellis.ServiceDefaults/tes
 The vendor-SDK rule is the important one: `Trellis.ServiceDefaults` references no cloud SDK, and a builder slot is a compile-time reference. Adding one would make every consumer of the meta-package carry the Azure SDK in order to use features that have nothing to do with Azure. Call these registrations directly on `IServiceCollection` alongside `AddTrellis(...)`. That same absence from the reference graph is what keeps the vendor packages outside the test's scan, so their "no slot" status needs no allowlist entry.
 
 
-`AddAzureServiceBusIntegrationEventPublisher` in particular is order-independent by construction: it *replaces* any existing `IIntegrationEventPublisher` registration rather than appending to it, so it can be called before or after `AddTrellis(options => options.UseIntegrationEvents(...))` with the same result.
+`AddAzureServiceBusIntegrationEventPublisher` replaces the unkeyed publishers and preserves keyed registrations. It can be called before or after `AddTrellis(options => options.UseIntegrationEvents(...))` with the same result.
 
 ## Health registration classification
 
