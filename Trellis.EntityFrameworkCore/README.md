@@ -4,8 +4,9 @@
 
 EF Core conventions, interceptors, Result-based persistence helpers, and translated spherical nearby-query expressions for Trellis aggregates, value objects, and `Maybe<T>`.
 
-Requires .NET 11 and EF Core 11. Existing owned/composite mappings and Trellis query
-rewriting are retained; EF11 can remove redundant SQL casts over value-converted columns.
+Requires .NET 11 and EF Core 11. `Money` and composite value objects are mapped as EF Core complex
+types; review [Value object storage and migrations](https://xavierjohn.github.io/Trellis/api_reference/trellis-api-efcore.html#value-object-storage-and-migrations) before upgrading an existing database.
+EF11 can remove redundant SQL casts over value-converted columns.
 SQL Server defaults to compatibility level 160; older databases need explicit provider
 configuration. Review SqlClient 7's optional Azure/Entra authentication package and EF11's
 failure when migration APIs find no migrations before deployment.
@@ -43,7 +44,7 @@ Use the reflection-based `ApplyTrellisConventions(typeof(AppDbContext).Assembly)
 - Convention-based mapping for Trellis scalar and composite value objects.
 - Source-generated discovery for `Maybe<T>` properties and `[OwnedEntity]` value objects.
 - Query helpers for presence, equality, predicates, and ordering over `Maybe<T>`.
-- Inspect `Maybe<T>` storage strategies, tables/schemas, all owned columns, and known convention reasons with `GetMaybePropertyMappings()` / `ToMaybeMappingDebugString()`.
+- Inspect `Maybe<T>` storage strategies, tables/schemas, all columns, and known convention reasons with `GetMaybePropertyMappings()` / `ToMaybeMappingDebugString()`.
 - `SaveChangesResultAsync` and `SaveChangesResultUnitAsync` for typed persistence failures.
 - `TryInsertUniqueAsync` for idempotent unique-key inserts.
 - Shared `FaultCodes` constants for duplicate-key, foreign-key, retry-abort, and retry-exhaustion conflicts.

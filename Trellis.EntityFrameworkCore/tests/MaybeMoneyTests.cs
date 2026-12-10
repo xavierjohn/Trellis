@@ -65,27 +65,25 @@ public partial class MaybeMoneyTests : IDisposable
     #region Level 2: Maybe<Money> auto-configures as optional owned type
 
     [Fact]
-    public void MaybeMoney_IsMappedAsOwnedNavigation()
+    public void MaybeMoney_IsMappedAsOptionalComplexProperty()
     {
         var entityType = Context.Model.FindEntityType(typeof(PenaltyEntity))!;
 
-        // Ownership is created via the backing field _monetaryFinePaid, so the
-        // EF Core navigation name is the field name (not the CLR property name).
-        var navigation = entityType.FindNavigation("_monetaryFinePaid");
-        navigation.Should().NotBeNull("Maybe<Money> should produce an owned navigation via backing field");
-        navigation!.TargetEntityType.IsOwned().Should().BeTrue();
+        var property = entityType.FindComplexProperty("_monetaryFinePaid");
+        property.Should().NotBeNull("Maybe<Money> should produce a complex property via backing field");
+        property!.IsNullable.Should().BeTrue();
     }
 
     [Fact]
     public void MaybeMoney_ColumnNaming_FollowsMoneyConvention()
     {
         var entityType = Context.Model.FindEntityType(typeof(PenaltyEntity))!;
-        var ownedType = entityType.FindNavigation("_monetaryFinePaid")!.TargetEntityType;
+        var moneyType = entityType.FindComplexProperty("_monetaryFinePaid")!.ComplexType;
 
         // Column names use the original property name (MonetaryFinePaid), not the field name
-        ownedType.FindProperty(nameof(Money.Amount))!.GetColumnName()
+        moneyType.FindProperty(nameof(Money.Amount))!.GetColumnName()
             .Should().Be("MonetaryFinePaid");
-        ownedType.FindProperty(nameof(Money.Currency))!.GetColumnName()
+        moneyType.FindProperty(nameof(Money.Currency))!.GetColumnName()
             .Should().Be("MonetaryFinePaidCurrency");
     }
 
@@ -94,12 +92,11 @@ public partial class MaybeMoneyTests : IDisposable
     {
         var entityType = Context.Model.FindEntityType(typeof(PenaltyEntity))!;
 
-        // Required Money (MonetaryFine) should be a non-nullable owned navigation
-        var requiredNav = entityType.FindNavigation("MonetaryFine");
-        requiredNav.Should().NotBeNull("required Money should still be an owned navigation");
-        requiredNav!.TargetEntityType.IsOwned().Should().BeTrue();
+        var required = entityType.FindComplexProperty("MonetaryFine");
+        required.Should().NotBeNull();
+        required!.IsNullable.Should().BeFalse();
 
-        var requiredAmount = requiredNav.TargetEntityType.FindProperty(nameof(Money.Amount))!;
+        var requiredAmount = required.ComplexType.FindProperty(nameof(Money.Amount))!;
         requiredAmount.IsNullable.Should().BeFalse("required Money amount should not be nullable");
     }
 
@@ -209,31 +206,40 @@ public partial class MaybeMoneyTests : IDisposable
 
     #region ExecuteUpdate guard for owned Maybe<T>
 
-    [Fact]
-    public void SetMaybeValue_OnOwnedMoney_ThrowsWithClearMessage()
+    private void SavePenalty(Maybe<Money> paid)
     {
-        // ExecuteUpdate cannot target owned navigations — only scalar properties.
-        // SetMaybeValue should throw early with a helpful message instead of
-        // failing deep inside EF Core's query translator.
-        var act = () => Context.Penalties
-            .Where(p => p.Id == 1)
+        Context.Penalties.Add(new PenaltyEntity
+        {
+            Id = 1,
+            Description = "Fine",
+            MonetaryFine = Money.Create(10m, "USD"),
+            MonetaryFinePaid = paid,
+        });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public void SetMaybeValue_OnMoney_UpdatesBothColumns()
+    {
+        SavePenalty(Maybe<Money>.None);
+        Context.Penalties
             .ExecuteUpdate(b => b.SetMaybeValue(
                 p => p.MonetaryFinePaid,
                 Money.Create(100m, "USD")));
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*composite owned type*");
+        Context.Penalties.AsNoTracking().ToList()
+            .Should().OnlyContain(p => p.MonetaryFinePaid.HasValue && p.MonetaryFinePaid.Value.Amount == 100m);
     }
 
     [Fact]
-    public void SetMaybeNone_OnOwnedMoney_ThrowsWithClearMessage()
+    public void SetMaybeNone_OnMoney_ClearsTheValue()
     {
-        var act = () => Context.Penalties
-            .Where(p => p.Id == 1)
+        SavePenalty(Maybe.From(Money.Create(1m, "USD")));
+        Context.Penalties
             .ExecuteUpdate(b => b.SetMaybeNone<PenaltyEntity, Money>(p => p.MonetaryFinePaid));
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*composite owned type*");
+        Context.Penalties.AsNoTracking().ToList().Should().OnlyContain(p => !p.MonetaryFinePaid.HasValue);
     }
 
     #endregion

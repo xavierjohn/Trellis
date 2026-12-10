@@ -28,7 +28,7 @@ public partial class ValueObjectMappingGuardConventionTests
             .WithMessage("*Money*scalar*")
             .WithMessage("*MisusedMoneyEntity*")
             .WithMessage("*Price*")
-            .WithMessage("*MoneyConvention*")
+            .WithMessage("*complex type*ComplexProperty*")
             .WithMessage("*OnModelCreating*");
     }
 

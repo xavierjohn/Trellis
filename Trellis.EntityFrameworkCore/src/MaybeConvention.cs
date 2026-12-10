@@ -30,10 +30,10 @@ using Microsoft.EntityFrameworkCore.Metadata.Internal;
 /// <item>Sets the column name to the original property name (e.g., <c>Phone</c> instead of <c>_phone</c>)</item>
 /// </list>
 /// <para>
-/// When <c>T</c> is a composite owned type (e.g., <c>Money</c>), the convention creates
-/// an optional ownership navigation via the backing field instead of a scalar column.
-/// All columns in the owned type are marked nullable, and column names use the original
-/// property name as the prefix (matching <see cref="MoneyConvention"/> naming).
+/// When <c>T</c> is <c>Money</c> or a composite value object, the convention maps the backing field
+/// as an optional complex property. Its columns are nullable and are named from the original
+/// property name. A composite that has to stay owned (it holds a collection of value objects or an
+/// entity) gets an optional ownership navigation instead.
 /// </para>
 /// <para>
 /// User code with the source generator:
@@ -51,7 +51,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Internal;
 /// everything automatically.
 /// </para>
 /// </remarks>
-internal sealed class MaybeConvention : IModelFinalizingConvention
+internal sealed class MaybeConvention(IReadOnlySet<Type> compositeTypes) : IModelFinalizingConvention
 {
     /// <summary>
     /// After the model is built, discovers all <see cref="Maybe{T}"/> CLR properties on entity types
@@ -109,7 +109,16 @@ internal sealed class MaybeConvention : IModelFinalizingConvention
                     $"Expected generated storage member '{maybeProperty.StorageMemberName}' was not found. " +
                     "Declare the property as partial so the Trellis.EntityFrameworkCore.Generator can emit the storage member, or configure the storage-member property explicitly before model finalization.");
 
-            // Owned types (e.g., Money) need ownership navigations, not scalar columns.
+            if (modelBuilder.Metadata.IsOwned(maybeProperty.InnerType)
+                && IsValueComposite(maybeProperty.InnerType)
+                && CompositeValueObjectConvention.CanMapAsComplex(maybeProperty.InnerType, compositeTypes, modelBuilder.Metadata)
+                && entityType.FindNavigation(maybeProperty.StorageMemberName) is null)
+            {
+                ConfigureComplexMaybe(entityType, maybeProperty);
+                continue;
+            }
+
+            // Remaining owned types need ownership navigations, not scalar columns.
             if (modelBuilder.Metadata.IsOwned(maybeProperty.InnerType))
             {
                 ConfigureOwnedMaybe(modelBuilder, entityType, maybeProperty, storageMember, processed);
@@ -134,7 +143,66 @@ internal sealed class MaybeConvention : IModelFinalizingConvention
             propertyBuilder.IsRequired(false);
             propertyBuilder.HasAnnotation(RelationalAnnotationNames.ColumnName, maybeProperty.PropertyName);
         }
+
+        foreach (var complexProperty in entityType.GetDeclaredComplexProperties())
+            ProcessComplexType(complexProperty.ComplexType);
     }
+
+    private static void ConfigureComplexMaybe(IConventionTypeBase declaringType, MaybePropertyDescriptor maybeProperty)
+    {
+        var storageName = maybeProperty.StorageMemberName;
+        IConventionComplexProperty? complexProperty;
+
+        if (declaringType is IConventionEntityType entityType)
+        {
+            entityType.Builder.Ignore(maybeProperty.PropertyName);
+            complexProperty = entityType.FindComplexProperty(storageName)
+                ?? entityType.Builder.ComplexProperty(maybeProperty.InnerType, storageName)?.Metadata;
+        }
+        else
+        {
+            var complexType = (IConventionComplexType)declaringType;
+            complexType.Builder.Ignore(maybeProperty.PropertyName);
+            complexProperty = complexType.FindComplexProperty(storageName)
+                ?? complexType.Builder.ComplexProperty(maybeProperty.InnerType, storageName)?.Metadata;
+        }
+
+        if (complexProperty is null)
+            return;
+
+        complexProperty.Builder.IsRequired(false);
+        complexProperty.Builder.HasAnnotation(MaybeOwnedPropertyNameAnnotation, maybeProperty.PropertyName);
+    }
+
+    // Maybe<T> members of a composite value object that is mapped as a complex type.
+    private void ProcessComplexType(IConventionComplexType complexType)
+    {
+        foreach (var maybeProperty in MaybePropertyResolver.GetMaybeProperties(complexType.ClrType))
+        {
+            if (IsValueComposite(maybeProperty.InnerType))
+            {
+                ConfigureComplexMaybe(complexType, maybeProperty);
+                continue;
+            }
+
+            complexType.Builder.Ignore(maybeProperty.PropertyName);
+
+            var propertyBuilder = complexType.FindProperty(maybeProperty.StorageMemberName)?.Builder
+                ?? complexType.Builder.Property(maybeProperty.StoreType, maybeProperty.StorageMemberName)
+                ?? throw new InvalidOperationException(
+                    $"Cannot map Maybe<T> property '{maybeProperty.PropertyName}' on value object '{complexType.ClrType.Name}'. " +
+                    $"EF Core could not map storage member '{maybeProperty.StorageMemberName}' as store type '{maybeProperty.StoreType.Name}'.");
+
+            propertyBuilder.UsePropertyAccessMode(PropertyAccessMode.Field);
+            propertyBuilder.IsRequired(false);
+            propertyBuilder.HasAnnotation(MaybeOwnedPropertyNameAnnotation, maybeProperty.PropertyName);
+        }
+
+        foreach (var nested in complexType.GetDeclaredComplexProperties())
+            ProcessComplexType(nested.ComplexType);
+    }
+
+    private bool IsValueComposite(Type type) => type == typeof(Primitives.Money) || compositeTypes.Contains(type);
 
     /// <summary>
     /// Configures a <c>Maybe&lt;T&gt;</c> property where <c>T</c> is an owned type.

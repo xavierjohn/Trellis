@@ -4,7 +4,8 @@
 
 EF Core conventions, interceptors, Result-based persistence helpers, and translated spherical nearby-query expressions for Trellis aggregates, value objects, and `Maybe<T>`.
 
-Requires .NET 11 and EF Core 11. Owned/composite mappings and query rewriting are unchanged.
+Requires .NET 11 and EF Core 11. `Money` and composite value objects are mapped as EF Core complex
+types; review the value object storage guidance before upgrading an existing database.
 Review SQL Server compatibility level 160, SqlClient 7's optional Azure/Entra authentication
 package, and EF11's failure on empty migration assemblies before upgrading a deployed host.
 
@@ -39,7 +40,7 @@ Result<int> saved =
 - Convention-based mapping for Trellis scalar and composite value objects.
 - Source-generated discovery for `Maybe<T>` properties and `[OwnedEntity]` value objects.
 - Query helpers for presence, equality, predicates, and ordering over `Maybe<T>`.
-- Inspect `Maybe<T>` storage strategies, tables/schemas, all owned columns, and known convention reasons with `GetMaybePropertyMappings()` / `ToMaybeMappingDebugString()`.
+- Inspect `Maybe<T>` storage strategies, tables/schemas, all columns, and known convention reasons with `GetMaybePropertyMappings()` / `ToMaybeMappingDebugString()`.
 - Result-returning save helpers and idempotent unique-key inserts.
 - Shared `FaultCodes` constants for duplicate-key, foreign-key, retry-abort, and retry-exhaustion conflicts.
 - Typed seek pagination through `SeekDefinition` and `ToPageAsync`.

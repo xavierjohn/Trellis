@@ -70,7 +70,7 @@ Use `Contains(day, time)` when you already have local weekly clock coordinates. 
 
 Project schedules through an application-owned DTO containing the zone ID and each period's day, start, end, and all-day flag. Rebuild the value through `TryCreate` methods at the boundary.
 
-Do not apply the composite value-object JSON converter to these types; collections and `TimeOnly` are outside that converter's shape. They also do not expose parameterless constructors for direct EF owned-type materialization. Choose an explicit JSON snapshot or separate persistence records and rehydrate through the factories.
+Do not apply the composite value-object JSON converter to these types; collections and `TimeOnly` are outside that converter's shape. They also do not expose parameterless constructors for direct EF materialization. Choose an explicit JSON snapshot or separate persistence records and rehydrate through the factories.
 
 Complete generated API:
 

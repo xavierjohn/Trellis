@@ -31,7 +31,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Conventions.Infrastructure;
 /// Runs at entity-type-added time, before EF Core's constructor-binding convention finalizes the model.
 /// </para>
 /// </remarks>
-internal sealed class ScalarValueObjectPropertyConvention : IEntityTypeAddedConvention
+internal sealed class ScalarValueObjectPropertyConvention : IEntityTypeAddedConvention, IComplexPropertyAddedConvention
 {
     private const BindingFlags ConstructorFlags =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
@@ -44,8 +44,30 @@ internal sealed class ScalarValueObjectPropertyConvention : IEntityTypeAddedConv
         IConventionContext<IConventionEntityTypeBuilder> context)
     {
         var entityType = entityTypeBuilder.Metadata;
-        var clrType = entityType.ClrType;
 
+        foreach (var property in ConstructorBoundProperties(entityType.ClrType))
+        {
+            if (entityType.FindProperty(property.Name) is null)
+                entityTypeBuilder.Property(property.PropertyType, property.Name);
+        }
+    }
+
+    /// <inheritdoc />
+    public void ProcessComplexPropertyAdded(
+        IConventionComplexPropertyBuilder propertyBuilder,
+        IConventionContext<IConventionComplexPropertyBuilder> context)
+    {
+        var complexType = propertyBuilder.Metadata.ComplexType;
+
+        foreach (var property in ConstructorBoundProperties(complexType.ClrType))
+        {
+            if (complexType.FindProperty(property.Name) is null)
+                complexType.Builder.Property(property.PropertyType, property.Name);
+        }
+    }
+
+    private static IEnumerable<PropertyInfo> ConstructorBoundProperties(Type clrType)
+    {
         foreach (var constructor in clrType.GetConstructors(ConstructorFlags))
         {
             foreach (var parameter in constructor.GetParameters())
@@ -56,12 +78,8 @@ internal sealed class ScalarValueObjectPropertyConvention : IEntityTypeAddedConv
                     continue;
 
                 var property = FindMatchingProperty(clrType, parameter.Name, parameter.ParameterType);
-                if (property is null)
-                    continue;
-                if (entityType.FindProperty(property.Name) is not null)
-                    continue;
-
-                entityTypeBuilder.Property(property.PropertyType, property.Name);
+                if (property is not null)
+                    yield return property;
             }
         }
     }

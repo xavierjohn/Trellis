@@ -42,11 +42,9 @@ The `[JsonConverter(typeof(CompositeValueObjectJsonConverter<T>))]` attribute on
 **Anti-pattern → fix.**
 
 ```csharp
-// WRONG — explicit Property() on a composite owned VO. The convention has already
-// registered an OwnsOne relationship; calling builder.Property() tries to map the
-// composite as a single column, which fails at model validation with
-// "The property 'Order.Total' could not be mapped because the database provider
-//  does not support the type 'Money'."
+// WRONG — explicit Property() on a composite VO. The convention maps it as a complex type;
+// calling builder.Property() tries to map the composite as a single column, which fails at
+// model validation.
 internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
 {
     public void Configure(EntityTypeBuilder<Order> builder)
@@ -56,22 +54,16 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
     }
 }
 
-// FIX — say nothing about composite owned VOs in IEntityTypeConfiguration. The convention
-// auto-registers them as OwnsOne. To override (rename column, add an index on an inner
-// property, force table-splitting), use OwnsOne explicitly — explicit OwnsOne configuration
-// takes precedence over the convention.
+// FIX — say nothing about composite VOs in IEntityTypeConfiguration. The convention maps them
+// as complex types. To override (rename a column, set a length), use ComplexProperty; to index a
+// member, call HasIndex from the entity. Explicit configuration takes precedence.
+builder.ComplexProperty(c => c.ShippingAddress, address =>
+    address.Property(a => a.PostalCode).HasColumnName("PostalCode").HasMaxLength(20));
+builder.HasIndex(c => c.ShippingAddress.Country);
 
-// WRONG — an empty OwnsOne after ApplyTrellisConventions adds nothing: the convention already owns
-// the type, so it only duplicates the registration. Use OwnsOne only to override.
-builder.OwnsOne(c => c.ShippingAddress, owned => { /* … */ });
-
-// FIX — let the convention own the registration. Use OwnsOne only to override
-// (e.g., to rename columns or add an index on an inner property):
-builder.OwnsOne(c => c.ShippingAddress, owned =>
-{
-    owned.Property(a => a.PostalCode).HasColumnName("PostalCode").HasMaxLength(20);
-    owned.HasIndex(a => a.Country);
-});
+// WRONG — OwnsOne turns the property back into an owned type, which cannot share an instance
+// between properties or entities.
+builder.OwnsOne(c => c.ShippingAddress);
 ```
 
 ```csharp
@@ -92,7 +84,7 @@ public partial class ShippingAddress { /* … */ }
 
 When an aggregate or composite value object exposes a collection as an `IReadOnlyList<T>` (or `IReadOnlyCollection<T>`) facade over a private `List<T>` field, **how you map it depends on whether the element `T` is a value object or an entity:**
 
-- **`T` is a composite value object** (derives from `ValueObject`): **no mapping configuration is needed for discovery.** `CompositeValueObjectConvention` registers every composite VO as an owned type, and EF Core's navigation discovery binds the read-only facade to its `_camelCase` backing field automatically — including when the collection lives *inside another composite VO*, and whether the owner is required or `Maybe<T>`. Writing `Ignore` + `OwnsMany` for discovery is redundant. The synthesized per-row integer key is store-generated, though: it inserts on SQL Server and fails on SQLite (`NOT NULL constraint failed: <Table>.Id`). For SQLite tests, or provider-independent keys, map it: `OwnsMany(o => o.Items, w => { w.Property<Guid>("RowId"); w.HasKey("RowId"); })`.
+- **`T` is a composite value object** (derives from `ValueObject`): **no mapping configuration is needed for discovery.** `CompositeValueObjectConvention` registers every composite VO, and a collection of them stays an owned collection (one row per element, so assign a copy rather than reusing an instance); EF Core's navigation discovery binds the read-only facade to its `_camelCase` backing field automatically — including when the collection lives *inside another composite VO*, and whether the owner is required or `Maybe<T>`. Writing `Ignore` + `OwnsMany` for discovery is redundant. The synthesized per-row integer key is store-generated, though: it inserts on SQL Server and fails on SQLite (`NOT NULL constraint failed: <Table>.Id`). For SQLite tests, or provider-independent keys, map it: `OwnsMany(o => o.Items, w => { w.Property<Guid>("RowId"); w.HasKey("RowId"); })`.
 - **`T` is an entity** (has its own identity, not a `ValueObject`): the element is **not auto-owned** — Trellis conventions auto-own value objects only. By convention EF treats an entity collection as a *separate, independently-tracked* relationship, so configure `OwnsMany` explicitly to make it an owned aggregate child, as shown below.
 
 ```csharp
@@ -127,10 +119,8 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         {
             li.ToTable("LineItems");
             li.HasKey(x => x.Id);
-            // Inner composite VO properties (e.g., LineItem.UnitPrice : Money) are
-            // discovered by EF Core's NavigationDiscoveryConvention because
-            // CompositeValueObjectConvention registers each composite VO type as Owned
-            // globally at model initialization — no extra OwnsOne needed here.
+            // Inner composite VO properties (e.g., LineItem.UnitPrice : Money) are mapped as
+            // complex types by CompositeValueObjectConvention — nothing to configure here.
         });
     }
 }
@@ -157,7 +147,7 @@ Choose the mapping shape deliberately:
 | Raw string `"_lineItems"` | None — typo or rename breaks at runtime model-validation. | **Fallback only** when convention cannot resolve the facade-to-field link. |
 | `internal const string LineItemsField = "_lineItems";` on `Order`, then `builder.OwnsMany<LineItem>(Order.LineItemsField, …)` in the same assembly | Refactoring tools follow the constant. Still no compile check that the field actually exists. | Exposes a persistence field name through the aggregate; unlike expression mapping, the string still needs updating when the field is renamed. |
 
-**Why there is no convention for _entity_ collections.** Composite **value-object** collections are already handled automatically (see the value-object case above) — `CompositeValueObjectConvention` registers each composite VO as owned, so EF Core's navigation discovery maps the `IReadOnlyList<VO>` facade with no extra configuration. An equivalent convention for **entity** collections would need to walk every aggregate, find `IReadOnlyList<T>` / `IReadOnlyCollection<T>` properties whose `T` is an entity, locate a matching `_camelCase` backing field, and register the `OwnsMany` against it. The manual pattern above is the supported approach for entity collections.
+**Why there is no convention for _entity_ collections.** Composite **value-object** collections are already handled automatically (see the value-object case above) — `CompositeValueObjectConvention` registers each composite VO, so EF Core's navigation discovery maps the `IReadOnlyList<VO>` facade with no extra configuration. An equivalent convention for **entity** collections would need to walk every aggregate, find `IReadOnlyList<T>` / `IReadOnlyCollection<T>` properties whose `T` is an entity, locate a matching `_camelCase` backing field, and register the `OwnsMany` against it. The manual pattern above is the supported approach for entity collections.
 
 > **Testing on SQLite?** An `OwnsMany` whose per-row key is a store-generated integer inserts fine on SQL Server (`int IDENTITY`) but fails on SQLite with `NOT NULL constraint failed: <Table>.Id`, because SQLite only auto-increments a single-column `INTEGER PRIMARY KEY`. This is stock EF Core + SQLite behavior, not a Trellis issue. Give the collection a client-generated `Guid` key to make it provider-independent — see [trellis-api-efcore.md](../trellis-api-efcore.md#provider-specific-behavior-owned-collections-on-sqlite).
 

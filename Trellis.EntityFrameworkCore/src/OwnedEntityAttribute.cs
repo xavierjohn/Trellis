@@ -1,9 +1,9 @@
 ﻿namespace Trellis.EntityFrameworkCore;
 
 /// <summary>
-/// Marks a composite <see cref="Trellis.ValueObject"/> as an EF Core owned entity type,
-/// triggering source generation of the private parameterless constructor required for EF Core
-/// materialization.
+/// Triggers source generation of the private parameterless constructor EF Core needs to materialize
+/// a composite <see cref="Trellis.ValueObject"/>. Despite the name, Trellis conventions map the type
+/// as a complex type; the attribute does not make it an owned entity.
 /// </summary>
 /// <remarks>
 /// <para>

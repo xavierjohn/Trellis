@@ -16,8 +16,8 @@ using Trellis.Primitives;
 /// <para>Detected misuses:</para>
 /// <list type="bullet">
 /// <item>
-///   Scalar EF properties whose CLR type is <see cref="Money"/>. <see cref="MoneyConvention"/>
-///   maps Money as an owned type; configuring it as a scalar (typically via an explicit
+///   Scalar EF properties whose CLR type is <see cref="Money"/>. Trellis maps Money as a
+///   complex type; configuring it as a scalar (typically via an explicit
 ///   <c>builder.Property(x =&gt; x.SomeMoney)</c> call) is never correct.
 /// </item>
 /// <item>
@@ -57,11 +57,11 @@ internal sealed class ValueObjectMappingGuardConvention : IModelFinalizingConven
                 {
                     throw new InvalidOperationException(
                         $"Entity '{entityType.ClrType.Name}' has property '{property.Name}' of type Money mapped as a scalar. " +
-                        "Money is mapped automatically by MoneyConvention as an owned type with two columns " +
+                        "Money is mapped automatically as a complex type with two columns " +
                         $"('{property.Name}' for Amount, '{property.Name}Currency' for Currency). " +
                         $"Remove any explicit '.Property(x => x.{property.Name})' call from OnModelCreating " +
                         "(the convention handles it). For custom column names, use " +
-                        $"'.OwnsOne(x => x.{property.Name}, m => {{ ... }})' explicitly. " +
+                        $"'.ComplexProperty(x => x.{property.Name}, m => {{ ... }})' explicitly. " +
                         "See: docs/docfx_project/api_reference/trellis-api-efcore.md#money");
                 }
 

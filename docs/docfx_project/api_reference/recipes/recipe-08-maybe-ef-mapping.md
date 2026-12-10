@@ -61,7 +61,7 @@ public static class ModelDiagnostics
 
 For storage-level inspection, the same record exposes `StorageKind`, `TableName`,
 `Schema`, and `Columns.Items` (property paths, actual table/column names, provider column
-types, and physical nullability). Composite mappings include recursively owned columns,
+types, and physical nullability). Composite mappings include recursively nested columns,
 even when those values target different tables. `StorageReason` records Trellis's
 separate-table fallback reason when known, not a guess about explicit overrides.
 `db.ToMaybeMappingDebugString()` renders all of these diagnostics.

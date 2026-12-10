@@ -35,7 +35,7 @@ public sealed record MaybePropertyMapping(
     public string? Schema { get; init; }
 
     /// <summary>
-    /// Gets every table-column mapping, including ownership keys and recursively owned values.
+    /// Gets every table-column mapping, including ownership keys and recursively nested complex and owned values.
     /// Nested values can target different tables. Sequence equality preserves record value semantics.
     /// </summary>
     public EquatableArray<MaybeColumnMapping> Columns { get; init; }

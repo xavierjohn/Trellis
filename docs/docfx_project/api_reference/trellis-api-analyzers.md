@@ -52,7 +52,7 @@ The standalone analyzers ship as a **separate NuGet package, `Trellis.Analyzers`
 | EF query calls `HasValueWhere` with a captured delegate or method group | Inline the lambda or materialize before applying the delegate | `TRLS055` |
 | Direct `SaveChangesAsync` in non-UoW repository code | Use `SaveChangesResultAsync` / `SaveChangesResultUnitAsync`, or let `AddTrellisUnitOfWork<TContext>()` own commits | `TRLS015` |
 | EF index points at a `Maybe<T>` CLR property | Use `HasTrellisIndex(...)` | `TRLS016` |
-| `[OwnedEntity]` has init-only properties | Use `{ get; private set; }` for EF-owned value objects | `TRLS022` |
+| `[OwnedEntity]` has init-only properties | Use `{ get; private set; }` for `[OwnedEntity]` value objects | `TRLS022` |
 | A fresh GUID becomes an error or violation reason code | Keep the failure category stable; put incident/resource IDs in metadata | `TRLS067` |
 
 ## Suppression guidance

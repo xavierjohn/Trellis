@@ -1,4 +1,4 @@
-﻿// Cookbook Recipe 13 — EF Core: composite owned value object ([OwnedEntity] + OwnsOne not needed).
+﻿// Cookbook Recipe 13 — EF Core: composite value object ([OwnedEntity] + no ComplexProperty call needed).
 namespace CookbookSnippets.Recipe13;
 
 using System;
@@ -106,7 +106,7 @@ public sealed partial class Customer : Aggregate<CustomerId>
             .Map(static (id, name, shipping) => new Customer(id, name, shipping));
 }
 
-// CONFIGURATION — note the absence of OwnsOne(c => c.ShippingAddress).
+// CONFIGURATION — note the absence of ComplexProperty(c => c.ShippingAddress).
 // CompositeValueObjectConvention discovers ValueObject types by inheritance
 // through the source-generated ApplyTrellisConventionsFor<TContext>() entry point.
 internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
@@ -132,12 +132,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 // FIX block — when you DO want to override the convention.
 internal static class OverrideExample
 {
-    public static void Configure(EntityTypeBuilder<Customer> builder) =>
-        builder.OwnsOne(c => c.ShippingAddress, owned =>
-        {
-            owned.Property(a => a.PostalCode).HasColumnName("PostalCode").HasMaxLength(20);
-            owned.HasIndex(a => a.Country);
-        });
+    public static void Configure(EntityTypeBuilder<Customer> builder)
+    {
+        builder.ComplexProperty(c => c.ShippingAddress, address =>
+            address.Property(a => a.PostalCode).HasColumnName("PostalCode").HasMaxLength(20));
+        builder.HasIndex(c => c.ShippingAddress.Country);
+    }
 }
 [OwnedEntity]
 public partial class LineItem : ValueObject

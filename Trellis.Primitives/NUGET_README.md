@@ -104,7 +104,7 @@ are retained, and input order is normalized without losing `TimeOnly` tick preci
 The host must supply the IANA time-zone data. Repeated DST clock times both match; skipped
 clock times never occur. Use `Contains(day, time)` for a local-clock query without conversion.
 JSON and persistence use application-owned DTOs and validated rehydration, not direct
-composite JSON conversion or EF owned-type materialization. Holidays and job scheduling are
+composite JSON conversion or EF materialization. Holidays and job scheduling are
 outside this primitive's scope.
 
 ## Documentation

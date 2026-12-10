@@ -2,7 +2,7 @@
 
 [![NuGet Package](https://img.shields.io/nuget/v/Trellis.EntityFrameworkCore.Generator.svg)](https://www.nuget.org/packages/Trellis.EntityFrameworkCore.Generator)
 
-Source generation for EF Core-friendly `Maybe<T>` properties and owned Trellis value objects.
+Source generation for EF Core-friendly `Maybe<T>` properties and composite Trellis value objects.
 
 ## Installation
 ```bash
@@ -30,7 +30,7 @@ public partial class Customer
 
 ## Key Features
 - Generates backing members for partial `Maybe<T>` properties used by EF Core.
-- Adds owned-entity helpers for Trellis value objects marked with `[OwnedEntity]`.
+- Generates the materialization constructor for value objects marked with `[OwnedEntity]`.
 - Reduces repetitive persistence plumbing while keeping your domain types clean.
 
 ## Documentation

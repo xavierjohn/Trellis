@@ -65,15 +65,6 @@ public static class MaybeUpdateExtensions
     {
         var descriptor = MaybePropertyResolver.Resolve(propertySelector);
 
-        // Maybe<T> where T is a composite owned type (e.g., Money) cannot be updated via
-        // ExecuteUpdate because the backing field is an owned navigation, not a scalar property.
-        // Use tracked entity updates (load, modify, SaveChanges) instead.
-        if (TrellisTypeScanner.IsCompositeValueObject(descriptor.InnerType))
-            throw new InvalidOperationException(
-                $"Cannot use ExecuteUpdate on Maybe<{descriptor.InnerType.Name}> property '{descriptor.PropertyName}'. " +
-                $"{descriptor.InnerType.Name} is a composite owned type and is mapped as an ownership navigation, not a scalar column. " +
-                "Use tracked entity updates (load the entity, set the property, call SaveChangesAsync) instead.");
-
         var parameter = propertySelector.Parameters[0];
 
         // SetMaybeValue supplies a TInner expression to match EF's unwrapped setter type.

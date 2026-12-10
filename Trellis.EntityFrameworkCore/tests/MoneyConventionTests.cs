@@ -46,26 +46,26 @@ public partial class MoneyConventionTests : IDisposable
     [Fact]
     public void MoneyProperty_AutoMapped_AmountColumnNamedAfterProperty()
     {
-        var ownedType = GetOwnedMoneyType<MoneyProduct>(nameof(MoneyProduct.UnitPrice));
+        var moneyType = GetMoneyType<MoneyProduct>(nameof(MoneyProduct.UnitPrice));
 
-        GetColumnName(ownedType.FindProperty(nameof(Money.Amount))!)
+        GetColumnName(moneyType.FindProperty(nameof(Money.Amount))!)
             .Should().Be("UnitPrice");
     }
 
     [Fact]
     public void MoneyProperty_AutoMapped_CurrencyColumnNamedPropertyPlusCurrency()
     {
-        var ownedType = GetOwnedMoneyType<MoneyProduct>(nameof(MoneyProduct.UnitPrice));
+        var moneyType = GetMoneyType<MoneyProduct>(nameof(MoneyProduct.UnitPrice));
 
-        GetColumnName(ownedType.FindProperty(nameof(Money.Currency))!)
+        GetColumnName(moneyType.FindProperty(nameof(Money.Currency))!)
             .Should().Be("UnitPriceCurrency");
     }
 
     [Fact]
     public void MoneyProperty_AutoMapped_AmountHasPrecision18Scale3()
     {
-        var ownedType = GetOwnedMoneyType<MoneyProduct>(nameof(MoneyProduct.UnitPrice));
-        var amount = ownedType.FindProperty(nameof(Money.Amount))!;
+        var moneyType = GetMoneyType<MoneyProduct>(nameof(MoneyProduct.UnitPrice));
+        var amount = moneyType.FindProperty(nameof(Money.Amount))!;
 
         amount.GetPrecision().Should().Be(18);
         amount.GetScale().Should().Be(3);
@@ -74,8 +74,8 @@ public partial class MoneyConventionTests : IDisposable
     [Fact]
     public void MoneyProperty_AutoMapped_CurrencyHasMaxLength3()
     {
-        var ownedType = GetOwnedMoneyType<MoneyProduct>(nameof(MoneyProduct.UnitPrice));
-        var currency = ownedType.FindProperty(nameof(Money.Currency))!;
+        var moneyType = GetMoneyType<MoneyProduct>(nameof(MoneyProduct.UnitPrice));
+        var currency = moneyType.FindProperty(nameof(Money.Currency))!;
 
         currency.GetMaxLength().Should().Be(3);
     }
@@ -128,17 +128,17 @@ public partial class MoneyConventionTests : IDisposable
     [Fact]
     public void MultipleMoneyProperties_ProduceDistinctColumnPairs()
     {
-        var unitPriceOwned = GetOwnedMoneyType<MoneyLineItem>(nameof(MoneyLineItem.UnitPrice));
-        var shippingOwned = GetOwnedMoneyType<MoneyLineItem>(nameof(MoneyLineItem.ShippingCost));
+        var unitPrice = GetMoneyType<MoneyLineItem>(nameof(MoneyLineItem.UnitPrice));
+        var shipping = GetMoneyType<MoneyLineItem>(nameof(MoneyLineItem.ShippingCost));
 
-        GetColumnName(unitPriceOwned.FindProperty(nameof(Money.Amount))!)
+        GetColumnName(unitPrice.FindProperty(nameof(Money.Amount))!)
             .Should().Be("UnitPrice");
-        GetColumnName(unitPriceOwned.FindProperty(nameof(Money.Currency))!)
+        GetColumnName(unitPrice.FindProperty(nameof(Money.Currency))!)
             .Should().Be("UnitPriceCurrency");
 
-        GetColumnName(shippingOwned.FindProperty(nameof(Money.Amount))!)
+        GetColumnName(shipping.FindProperty(nameof(Money.Amount))!)
             .Should().Be("ShippingCost");
-        GetColumnName(shippingOwned.FindProperty(nameof(Money.Currency))!)
+        GetColumnName(shipping.FindProperty(nameof(Money.Currency))!)
             .Should().Be("ShippingCostCurrency");
     }
 
@@ -195,11 +195,11 @@ public partial class MoneyConventionTests : IDisposable
     [Fact]
     public void MoneyProperty_OnOwnedCollectionItem_AutoMapped_WithStandardColumnNames()
     {
-        var ownedType = GetOwnedMoneyType<OwnedMoneyOrder>(nameof(OwnedMoneyOrder.LineItems), nameof(OwnedMoneyOrderLineItem.UnitPrice));
+        var moneyType = GetMoneyType<OwnedMoneyOrder>(nameof(OwnedMoneyOrder.LineItems), nameof(OwnedMoneyOrderLineItem.UnitPrice));
 
-        GetColumnName(ownedType.FindProperty(nameof(Money.Amount))!)
+        GetColumnName(moneyType.FindProperty(nameof(Money.Amount))!)
             .Should().Be("UnitPrice");
-        GetColumnName(ownedType.FindProperty(nameof(Money.Currency))!)
+        GetColumnName(moneyType.FindProperty(nameof(Money.Currency))!)
             .Should().Be("UnitPriceCurrency");
     }
 
@@ -253,32 +253,32 @@ public partial class MoneyConventionTests : IDisposable
         context.Database.EnsureCreated();
 
         var entityType = context.Model.FindEntityType(typeof(MoneyProduct))!;
-        var ownedType = entityType.FindNavigation(nameof(MoneyProduct.UnitPrice))!.TargetEntityType;
+        var moneyType = entityType.FindNavigation(nameof(MoneyProduct.UnitPrice))!.TargetEntityType;
 
         // Should use explicit names, not convention names
-        GetColumnName(ownedType.FindProperty(nameof(Money.Amount))!)
+        GetColumnName(moneyType.FindProperty(nameof(Money.Amount))!)
             .Should().Be("Price");
-        GetColumnName(ownedType.FindProperty(nameof(Money.Currency))!)
+        GetColumnName(moneyType.FindProperty(nameof(Money.Currency))!)
             .Should().Be("PriceCurr");
-        ownedType.FindProperty(nameof(Money.Amount))!.GetPrecision().Should().Be(12);
-        ownedType.FindProperty(nameof(Money.Amount))!.GetScale().Should().Be(2);
+        moneyType.FindProperty(nameof(Money.Amount))!.GetPrecision().Should().Be(12);
+        moneyType.FindProperty(nameof(Money.Amount))!.GetScale().Should().Be(2);
     }
 
     #endregion
 
     #region Helpers
 
-    private IReadOnlyEntityType GetOwnedMoneyType<TEntity>(string navigationName)
+    private IReadOnlyComplexType GetMoneyType<TEntity>(string propertyName)
     {
         var entityType = Context.Model.FindEntityType(typeof(TEntity))!;
-        return entityType.FindNavigation(navigationName)!.TargetEntityType;
+        return entityType.FindComplexProperty(propertyName)!.ComplexType;
     }
 
-    private IReadOnlyEntityType GetOwnedMoneyType<TEntity>(string collectionNavigationName, string moneyNavigationName)
+    private IReadOnlyComplexType GetMoneyType<TEntity>(string collectionNavigationName, string moneyPropertyName)
     {
         var entityType = Context.Model.FindEntityType(typeof(TEntity))!;
         var collectionOwnedType = entityType.FindNavigation(collectionNavigationName)!.TargetEntityType;
-        return collectionOwnedType.FindNavigation(moneyNavigationName)!.TargetEntityType;
+        return collectionOwnedType.FindComplexProperty(moneyPropertyName)!.ComplexType;
     }
 
     private static string? GetColumnName(IReadOnlyProperty property) =>

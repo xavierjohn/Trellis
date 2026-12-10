@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Trellis.Primitives;
 
 /// <summary>
-/// Convention that automatically maps <see cref="Money"/> properties as owned types
-/// with standardized column naming.
+/// Convention that applies standardized column facets to <see cref="Money"/>, and column naming to
+/// the <see cref="Money"/> values that stay owned (collections, or explicit <c>OwnsOne</c>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,8 +19,8 @@ using Trellis.Primitives;
 /// </list>
 /// <para>
 /// Money is registered as an owned type during model initialization
-/// (<see cref="IModelInitializedConvention"/>), which instructs EF Core to treat all
-/// Money properties as ownership navigations from the start.
+/// (<see cref="IModelInitializedConvention"/>) so that EF Core discovers it.
+/// <see cref="CompositeValueObjectConvention"/> then maps single values as complex types.
 /// Column naming and facets are applied during model finalization
 /// (<see cref="IModelFinalizingConvention"/>).
 /// </para>
@@ -58,6 +58,8 @@ internal sealed class MoneyConvention : IModelInitializedConvention, IModelFinal
     {
         foreach (var entityType in modelBuilder.Metadata.GetEntityTypes().ToList())
         {
+            ConfigureComplexMoney(entityType);
+
             foreach (var navigation in entityType.GetDeclaredNavigations())
             {
                 if (navigation.TargetEntityType.ClrType != s_moneyType || !navigation.TargetEntityType.IsOwned())
@@ -76,18 +78,38 @@ internal sealed class MoneyConvention : IModelInitializedConvention, IModelFinal
         }
     }
 
+    private static void ConfigureComplexMoney(IConventionTypeBase type)
+    {
+        foreach (var complexProperty in type.GetDeclaredComplexProperties())
+        {
+            var complexType = complexProperty.ComplexType;
+            if (complexType.ClrType == s_moneyType)
+                ConfigureMoneyFacets(complexType);
+            else
+                ConfigureComplexMoney(complexType);
+        }
+    }
+
+    private static void ConfigureMoneyFacets(IConventionTypeBase type)
+    {
+        // Scale 3 accommodates all ISO 4217 minor units: 0 (JPY), 2 (USD), 3 (BHD/KWD/OMR/TND).
+        // SQL Server warns for convention-strength decimal facets. DataAnnotation marks this
+        // framework default as deliberate while explicit application configuration still wins.
+        var amount = type.FindProperty(nameof(Money.Amount));
+        amount?.Builder.HasPrecision(18, fromDataAnnotation: true);
+        amount?.Builder.HasScale(3, fromDataAnnotation: true);
+        type.FindProperty(nameof(Money.Currency))?.Builder.HasMaxLength(3);
+    }
+
     private static void ConfigureMoneyColumns(IConventionEntityType entityType, string navigationName, bool isOptional)
     {
-        // Amount → column "{NavigationName}", decimal(18,3)
-        // Scale 3 accommodates all ISO 4217 minor units: 0 (JPY), 2 (USD), 3 (BHD/KWD/OMR/TND)
+        ConfigureMoneyFacets(entityType);
+
+        // Amount → column "{NavigationName}"
         var amount = entityType.FindProperty(nameof(Money.Amount));
         if (amount is not null)
         {
             amount.Builder.HasAnnotation(RelationalAnnotationNames.ColumnName, navigationName);
-            // SQL Server warns for convention-strength decimal facets. DataAnnotation marks this
-            // framework default as deliberate while explicit application configuration still wins.
-            amount.Builder.HasPrecision(18, fromDataAnnotation: true);
-            amount.Builder.HasScale(3, fromDataAnnotation: true);
             if (isOptional)
                 amount.Builder.IsRequired(false);
         }
@@ -97,7 +119,6 @@ internal sealed class MoneyConvention : IModelInitializedConvention, IModelFinal
         if (currency is not null)
         {
             currency.Builder.HasAnnotation(RelationalAnnotationNames.ColumnName, navigationName + "Currency");
-            currency.Builder.HasMaxLength(3);
             if (isOptional)
                 currency.Builder.IsRequired(false);
         }

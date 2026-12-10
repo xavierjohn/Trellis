@@ -37,7 +37,7 @@ public sealed class CustomersControllerA(ISender sender) : ControllerBase
     }
 }
 
-// Pattern B — composite owned VO. Use nullable transport, adapt at the controller seam.
+// Pattern B — composite VO. Use nullable transport, adapt at the controller seam.
 public sealed record CreateCustomerRequestB(
     EmailAddress Email,
     ShippingAddress? ShippingAddress);

@@ -7,10 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Documentation - sharing a `Money` or composite value object instance
+### Changed - BREAKING: `Money` and composite value objects are EF Core complex types
 
-Documentation and tests only. These are mapped as EF owned types, so reusing one instance across properties or entities can make
-`Add` or `SaveChanges` throw `InvalidOperationException`. The EF Core reference now says so: assign a copy, including nested values.
+They were mapped as owned types, which tie each tracked instance to one owner, so reusing a value
+(for example `order.Total = order.Subtotal`) could make `Add` or `SaveChanges` throw. As complex types
+they keep value semantics and can be shared freely.
+
+- **The EF Core in-memory provider no longer works** for models with `Money` or composite values (an EF
+  Core limitation). Use SQLite in-memory for tests.
+- Collections of value objects, and composites that contain one (or an entity), stay owned.
+- Customize with `ComplexProperty` instead of `OwnsOne`. `Include` and `HasData` do not apply to complex
+  properties, and `builder.Navigation(x => x.Value)` configuration must be removed.
+- `SetMaybeValue` / `SetMaybeNone` now work for composite values. `MaybeStorageKind` gains `Complex`. A value
+  with no required member of its own is stored with a discriminator, and cannot be set as a whole by
+  `ExecuteUpdate` or compared for equality. For composites that stay owned, `SetMaybeValue` / `SetMaybeNone`
+  now surface EF Core's translation error instead of a Trellis message.
+- Existing databases need a reviewed migration: optional composites that used a separate table move into
+  the owner's table; columns change for `Maybe<T>` members and values inside a value or owned type, and for
+  same-named properties on unrelated types sharing a table; and some optional values gain a
+  `{Property}_Discriminator` column that must be populated. See "Value object storage and migrations" in the
+  EF Core reference.
 
 ### Fixed - conditional requests on `QUERY`
 

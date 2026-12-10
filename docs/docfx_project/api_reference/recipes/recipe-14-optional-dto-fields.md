@@ -17,12 +17,12 @@ agent_description: "Compares Maybe of a scalar with nullable transport for optio
 ## Contents
 
 - [Pattern A — scalar `Maybe<T>` directly on the DTO](#pattern-a--scalar-maybet-directly-on-the-dto)
-- [Pattern B — composite owned VO, nullable transport + controller-seam adapter](#pattern-b--composite-owned-vo-nullable-transport--controller-seam-adapter)
+- [Pattern B — composite VO, nullable transport + controller-seam adapter](#pattern-b--composite-vo-nullable-transport--controller-seam-adapter)
 - [Anti-pattern → fix](#anti-pattern--fix)
 
 **Problem.** A request body has an optional field — say `phoneNumber` on `CreateCustomerRequest`. The domain models it as `Maybe<PhoneNumber>` (the canonical Trellis pattern). What does the DTO declare it as?
 
-The answer depends on whether the inner type is a **scalar** (single-primitive) value object or a **composite** owned value object. Trellis ships a JSON converter + model binder for the scalar case but not the composite case.
+The answer depends on whether the inner type is a **scalar** (single-primitive) value object or a **composite** value object. Trellis ships a JSON converter + model binder for the scalar case but not the composite case.
 
 | Inner type | Pattern | Why |
 |---|---|---|
@@ -79,7 +79,7 @@ Without the middleware an invalid phone still returns 422, but the pointer is `/
 
 Send `{"email":"a@b.com","phoneNumber":null}` (or omit `phoneNumber` entirely) → handler receives `Maybe<PhoneNumber>.None`. Send `{"email":"a@b.com","phoneNumber":"not a phone"}` → 422 with field path `/phoneNumber` and the validation message produced by `PhoneNumber.TryCreate`.
 
-## Pattern B — composite owned VO, nullable transport + controller-seam adapter
+## Pattern B — composite VO, nullable transport + controller-seam adapter
 
 ```csharp
 public sealed record CreateCustomerRequest(

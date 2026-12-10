@@ -29,84 +29,144 @@ public static class MaybeModelExtensions
             foreach (var maybeProperty in MaybePropertyResolver.GetMaybeProperties(entityType.ClrType))
             {
                 var mappedProperty = entityType.FindProperty(maybeProperty.StorageMemberName);
+                var complexProperty = entityType.FindComplexProperty(maybeProperty.StorageMemberName);
 
-                if (mappedProperty is not null)
-                {
-                    var providerClrType = mappedProperty.GetTypeMapping().Converter?.ProviderClrType;
-                    var columns = GetColumns(entityType, mappedProperty);
-                    var firstColumn = columns.Items.FirstOrDefault();
-                    mappings.Add(new MaybePropertyMapping(
-                        entityType.Name,
-                        entityType.ClrType,
-                        maybeProperty.PropertyName,
-                        maybeProperty.StorageMemberName,
-                        maybeProperty.InnerType,
-                        maybeProperty.StoreType,
-                        IsMapped: true,
-                        mappedProperty.IsNullable,
-                        firstColumn?.ColumnName ?? mappedProperty.GetColumnName(),
-                        providerClrType)
-                    {
-                        StorageKind = MaybeStorageKind.Scalar,
-                        TableName = firstColumn?.TableName,
-                        Schema = firstColumn?.Schema,
-                        Columns = columns
-                    });
-                }
-                else
-                {
-                    var navigation = entityType.FindNavigation(maybeProperty.StorageMemberName);
-                    var ownedType = navigation?.TargetEntityType;
-                    var isOwnedMapping = ownedType?.IsOwned() == true;
-
-                    string? columnName = null;
-                    string? tableName = null;
-                    string? schema = null;
-                    string? reason = null;
-                    var kind = MaybeStorageKind.Unmapped;
-                    var columns = EquatableArray<MaybeColumnMapping>.Empty;
-                    if (isOwnedMapping)
-                    {
-                        columns = GetColumns(ownedType!);
-                        var firstProperty = ownedType!.GetDeclaredProperties().FirstOrDefault(p => !p.IsShadowProperty());
-                        columnName = columns.Items.FirstOrDefault(c => c.PropertyPath == firstProperty?.Name)?.ColumnName;
-                        kind = MaybeStorageKind.Owned;
-                        if (ownedType.GetProperties().Any(p => p.GetTypeMapping() is RelationalTypeMapping)
-                            && ownedType.GetTableMappings().Any())
-                        {
-                            tableName = ownedType.GetTableName();
-                            schema = ownedType.GetSchema();
-                            kind = tableName == entityType.GetTableName() && schema == entityType.GetSchema()
-                                ? MaybeStorageKind.TableSplit
-                                : MaybeStorageKind.SeparateTable;
-                            if (kind == MaybeStorageKind.SeparateTable)
-                                reason = ownedType.FindAnnotation(CompositeValueObjectConvention.MaybeStorageReasonAnnotation)?.Value as string;
-                        }
-                    }
-
-                    mappings.Add(new MaybePropertyMapping(
-                        entityType.Name,
-                        entityType.ClrType,
-                        maybeProperty.PropertyName,
-                        maybeProperty.StorageMemberName,
-                        maybeProperty.InnerType,
-                        maybeProperty.StoreType,
-                        IsMapped: isOwnedMapping,
-                        IsNullable: isOwnedMapping,
-                        columnName,
-                        ProviderClrType: null)
-                    {
-                        StorageKind = kind,
-                        TableName = tableName,
-                        Schema = schema,
-                        Columns = columns,
-                        StorageReason = reason
-                    });
-                }
+                mappings.Add(
+                    mappedProperty is not null ? ScalarMapping(entityType, maybeProperty, mappedProperty)
+                    : complexProperty is not null ? ComplexMapping(entityType, maybeProperty, complexProperty)
+                    : NavigationMapping(entityType, maybeProperty));
             }
+
+            AddComplexMemberMappings(entityType, mappings);
         }
 
         return mappings;
+    }
+
+    // Maybe<T> members declared by composite value objects that are mapped as complex types.
+    private static void AddComplexMemberMappings(ITypeBase type, List<MaybePropertyMapping> mappings)
+    {
+        foreach (var complexProperty in type.GetComplexProperties().OrderBy(p => p.Name, StringComparer.Ordinal))
+        {
+            var complexType = complexProperty.ComplexType;
+
+            foreach (var maybeProperty in MaybePropertyResolver.GetMaybeProperties(complexType.ClrType))
+            {
+                var mappedProperty = complexType.FindProperty(maybeProperty.StorageMemberName);
+                var nested = complexType.FindComplexProperty(maybeProperty.StorageMemberName);
+
+                if (mappedProperty is not null)
+                    mappings.Add(ScalarMapping(complexType, maybeProperty, mappedProperty));
+                else if (nested is not null)
+                    mappings.Add(ComplexMapping(complexType, maybeProperty, nested));
+            }
+
+            AddComplexMemberMappings(complexType, mappings);
+        }
+    }
+
+    private static MaybePropertyMapping ScalarMapping(
+        ITypeBase declaringType, MaybePropertyDescriptor maybeProperty, IProperty mappedProperty)
+    {
+        var columns = EquatableArray.From(ColumnsOf(mappedProperty, ""));
+        var firstColumn = columns.Items.FirstOrDefault();
+
+        return new MaybePropertyMapping(
+            declaringType.Name,
+            declaringType.ClrType,
+            maybeProperty.PropertyName,
+            maybeProperty.StorageMemberName,
+            maybeProperty.InnerType,
+            maybeProperty.StoreType,
+            IsMapped: true,
+            mappedProperty.IsNullable,
+            firstColumn?.ColumnName ?? mappedProperty.GetColumnName(),
+            mappedProperty.GetTypeMapping().Converter?.ProviderClrType)
+        {
+            StorageKind = MaybeStorageKind.Scalar,
+            TableName = firstColumn?.TableName,
+            Schema = firstColumn?.Schema,
+            Columns = columns
+        };
+    }
+
+    private static MaybePropertyMapping ComplexMapping(
+        ITypeBase declaringType, MaybePropertyDescriptor maybeProperty, IComplexProperty complexProperty)
+    {
+        var items = new List<MaybeColumnMapping>();
+        AddComplexColumns(complexProperty.ComplexType, "", items);
+        var columns = Sorted(items);
+        var firstProperty = complexProperty.ComplexType.GetProperties().FirstOrDefault(p => !p.IsShadowProperty());
+        var representative = columns.Items.FirstOrDefault(c => c.PropertyPath == firstProperty?.Name)
+            ?? columns.Items.FirstOrDefault();
+
+        return new MaybePropertyMapping(
+            declaringType.Name,
+            declaringType.ClrType,
+            maybeProperty.PropertyName,
+            maybeProperty.StorageMemberName,
+            maybeProperty.InnerType,
+            maybeProperty.StoreType,
+            IsMapped: true,
+            complexProperty.IsNullable,
+            representative?.ColumnName,
+            ProviderClrType: null)
+        {
+            StorageKind = representative is null ? MaybeStorageKind.Complex : MaybeStorageKind.TableSplit,
+            TableName = representative?.TableName,
+            Schema = representative?.Schema,
+            Columns = columns
+        };
+    }
+
+    private static MaybePropertyMapping NavigationMapping(IEntityType entityType, MaybePropertyDescriptor maybeProperty)
+    {
+        var ownedType = entityType.FindNavigation(maybeProperty.StorageMemberName)?.TargetEntityType;
+        var isOwnedMapping = ownedType?.IsOwned() == true;
+
+        string? columnName = null;
+        string? tableName = null;
+        string? schema = null;
+        string? reason = null;
+        var kind = MaybeStorageKind.Unmapped;
+        var columns = EquatableArray<MaybeColumnMapping>.Empty;
+        if (isOwnedMapping)
+        {
+            columns = GetColumns(ownedType!);
+            var firstProperty = ownedType!.GetDeclaredProperties().FirstOrDefault(p => !p.IsShadowProperty());
+            columnName = columns.Items.FirstOrDefault(c => c.PropertyPath == firstProperty?.Name)?.ColumnName;
+            kind = MaybeStorageKind.Owned;
+            if (ownedType.GetProperties().Any(p => p.GetTypeMapping() is RelationalTypeMapping)
+                && ownedType.GetTableMappings().Any())
+            {
+                tableName = ownedType.GetTableName();
+                schema = ownedType.GetSchema();
+                kind = tableName == entityType.GetTableName() && schema == entityType.GetSchema()
+                    ? MaybeStorageKind.TableSplit
+                    : MaybeStorageKind.SeparateTable;
+                if (kind == MaybeStorageKind.SeparateTable)
+                    reason = ownedType.FindAnnotation(CompositeValueObjectConvention.MaybeStorageReasonAnnotation)?.Value as string;
+            }
+        }
+
+        return new MaybePropertyMapping(
+            entityType.Name,
+            entityType.ClrType,
+            maybeProperty.PropertyName,
+            maybeProperty.StorageMemberName,
+            maybeProperty.InnerType,
+            maybeProperty.StoreType,
+            IsMapped: isOwnedMapping,
+            IsNullable: isOwnedMapping,
+            columnName,
+            ProviderClrType: null)
+        {
+            StorageKind = kind,
+            TableName = tableName,
+            Schema = schema,
+            Columns = columns,
+            StorageReason = reason
+        };
     }
 
     /// <summary>
@@ -186,38 +246,59 @@ public static class MaybeModelExtensions
     private static string QualifiedTable(string? table, string? schema) =>
         table is null ? "<none>" : schema is null ? table : schema + "." + table;
 
-    private static EquatableArray<MaybeColumnMapping> GetColumns(IEntityType entityType, IProperty? scalarProperty = null)
-    {
-        var columns = new List<MaybeColumnMapping>();
-        AddColumns(entityType, "", scalarProperty, columns);
-        return EquatableArray.From(columns
+    private static EquatableArray<MaybeColumnMapping> Sorted(IEnumerable<MaybeColumnMapping> columns) =>
+        EquatableArray.From(columns
             .OrderBy(column => column.PropertyPath, StringComparer.Ordinal)
             .ThenBy(column => column.Schema, StringComparer.Ordinal)
             .ThenBy(column => column.TableName, StringComparer.Ordinal)
             .ThenBy(column => column.ColumnName, StringComparer.Ordinal));
+
+    private static EquatableArray<MaybeColumnMapping> GetColumns(IEntityType entityType)
+    {
+        var columns = new List<MaybeColumnMapping>();
+        AddColumns(entityType, "", columns);
+        return Sorted(columns);
     }
 
-    private static void AddColumns(
-        IEntityType entityType, string prefix, IProperty? scalarProperty, List<MaybeColumnMapping> columns)
+    private static IEnumerable<MaybeColumnMapping> ColumnsOf(IProperty property, string prefix) =>
+        property.GetTypeMapping() is RelationalTypeMapping
+            ? property.GetTableColumnMappings().Select(mapping => new MaybeColumnMapping(
+                prefix + property.Name,
+                mapping.TableMapping.Table.Name,
+                mapping.TableMapping.Table.Schema,
+                mapping.Column.Name,
+                mapping.Column.StoreType,
+                mapping.Column.IsNullable))
+            : [];
+
+    private static void AddComplexColumns(IComplexType complexType, string prefix, List<MaybeColumnMapping> columns)
+    {
+        foreach (var property in complexType.GetProperties())
+            columns.AddRange(ColumnsOf(property, prefix));
+
+        foreach (var nested in complexType.GetComplexProperties())
+            AddComplexColumns(nested.ComplexType, prefix + nested.Name + ".", columns);
+    }
+
+    private static void AddColumns(IEntityType entityType, string prefix, List<MaybeColumnMapping> columns)
     {
         if (entityType.GetProperties().Any(property => property.GetTypeMapping() is RelationalTypeMapping))
             foreach (var table in entityType.GetTableMappings())
                 foreach (var mapping in table.ColumnMappings)
-                    if (scalarProperty is null || mapping.Property == scalarProperty)
-                        columns.Add(new MaybeColumnMapping(
-                            prefix + mapping.Property.Name,
-                            table.Table.Name,
-                            table.Table.Schema,
-                            mapping.Column.Name,
-                            mapping.Column.StoreType,
-                            mapping.Column.IsNullable));
+                    columns.Add(new MaybeColumnMapping(
+                        prefix + mapping.Property.Name,
+                        table.Table.Name,
+                        table.Table.Schema,
+                        mapping.Column.Name,
+                        mapping.Column.StoreType,
+                        mapping.Column.IsNullable));
 
-        if (scalarProperty is not null)
-            return;
+        foreach (var complexProperty in entityType.GetComplexProperties())
+            AddComplexColumns(complexProperty.ComplexType, prefix + complexProperty.Name + ".", columns);
 
         foreach (var navigation in entityType.GetNavigations()
             .Where(navigation => navigation.ForeignKey.IsOwnership && !navigation.IsOnDependent)
             .OrderBy(navigation => navigation.Name, StringComparer.Ordinal))
-            AddColumns(navigation.TargetEntityType, prefix + navigation.Name + ".", null, columns);
+            AddColumns(navigation.TargetEntityType, prefix + navigation.Name + ".", columns);
     }
 }

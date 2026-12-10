@@ -8,7 +8,7 @@
 Flags `IEntityTypeConfiguration<T>` (or inline `modelBuilder.Entity<T>()`) code that manually calls `HasConversion(...)`, `OwnsOne(...)`, or `Ignore(...)` for a property whose type is already owned by Trellis conventions:
 
 - A `Maybe<T>` property — `MaybeConvention` already maps the underlying storage member (`_camelCase` backing field) when `ApplyTrellisConventions(...)` is wired.
-- An `[OwnedEntity]`-decorated composite value object — `CompositeValueObjectConvention` already configures ownership and column splitting.
+- An `[OwnedEntity]`-decorated composite value object — `CompositeValueObjectConvention` already maps it as a complex type.
 
 Activates only when `ApplyTrellisConventions(...)` or `ApplyTrellisConventionsFor<TContext>()` is reachable from the consumer's compilation.
 
@@ -17,7 +17,7 @@ Activates only when `ApplyTrellisConventions(...)` or `ApplyTrellisConventionsFo
 Manual EF mapping for property shapes that Trellis already handles is at best redundant and at worst silently conflicts with the convention-generated model. Common failure modes:
 
 - A manual `HasConversion(maybe => maybe.AsNullable(), nullable => Maybe.From(nullable))` on a `Maybe<T>` property overrides the backing-field-based convention and produces double-serialization or column mismatches at runtime.
-- A manual `OwnsOne(c => c.Address, ...)` on an `[OwnedEntity]` composite competes with `CompositeValueObjectConvention`, producing two ownership records and a `Cannot add ... already owned` migration error.
+- A manual `OwnsOne(c => c.Address, ...)` on an `[OwnedEntity]` composite turns it back into an owned type, which cannot share an instance between properties or entities. Customize with `ComplexProperty` instead.
 - A manual `Ignore(c => c.SomeMaybe)` masks a property the convention would have correctly persisted, silently losing data.
 
 ## Bad examples
@@ -33,7 +33,7 @@ public sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
                 m => m.AsNullable(),
                 v => Maybe.From(v));                                                     // TRLS021
 
-        // ❌ [OwnedEntity] composite — CompositeValueObjectConvention already owns it.
+        // ❌ [OwnedEntity] composite — CompositeValueObjectConvention already maps it.
         builder.OwnsOne(c => c.ShippingAddress);                                         // TRLS021
     }
 }

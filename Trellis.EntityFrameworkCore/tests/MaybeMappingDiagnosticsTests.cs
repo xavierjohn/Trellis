@@ -39,9 +39,8 @@ public partial class MaybeMappingDiagnosticsTests
         mapping.TableName.Should().Be("Diagnostics");
         mapping.Schema.Should().Be(sqlServer ? "app" : null);
         mapping.Columns.Items.Select(column => column.ColumnName).Should().BeEquivalentTo(
-            ["Id", "Address_Street", "Address_City", "Address_State", "Address_ZipCode"]);
-        mapping.Columns.Items.Where(column => column.ColumnName != "Id")
-            .Should().OnlyContain(column => column.IsNullable);
+            ["Address_Street", "Address_City", "Address_State", "Address_ZipCode"]);
+        mapping.Columns.Items.Should().OnlyContain(column => column.IsNullable);
         mapping.Columns.Items.Should().OnlyContain(column => column.TableName == "Diagnostics");
         mapping.ColumnName.Should().Be("Address_City");
     }
@@ -49,38 +48,36 @@ public partial class MaybeMappingDiagnosticsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void GetMaybePropertyMappings_ValueTypeComposite_ReportsSeparateTableAndReason(bool sqlServer)
+    public void GetMaybePropertyMappings_ValueTypeComposite_ReportsOwnerTableColumns(bool sqlServer)
     {
         using var context = CreateContext(sqlServer);
 
         var mapping = Find(context, nameof(DiagnosticEntity.Period));
 
-        mapping.StorageKind.Should().Be(MaybeStorageKind.SeparateTable);
-        mapping.TableName.Should().Be("DiagnosticEntity_Period");
-        mapping.Columns.Items.Select(column => column.ColumnName).Should().Contain(["Start", "End", "Label"]);
-        mapping.Columns.Items.Should().OnlyContain(column => column.TableName == "DiagnosticEntity_Period");
-        mapping.Columns.Items.Single(column => column.PropertyPath == "Start").IsNullable.Should().BeFalse();
-        mapping.StorageReason.Should().Contain("non-nullable").And.Contain("Start").And.Contain("End");
+        mapping.StorageKind.Should().Be(MaybeStorageKind.TableSplit);
+        mapping.TableName.Should().Be("Diagnostics");
+        mapping.Columns.Items.Select(column => column.ColumnName)
+            .Should().BeEquivalentTo(["Period_Start", "Period_End", "Period_Label"]);
+        mapping.Columns.Items.Should().OnlyContain(column => column.IsNullable);
+        mapping.StorageReason.Should().BeNull();
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void GetMaybePropertyMappings_NestedOwnedComposite_IncludesNestedColumns(bool sqlServer)
+    public void GetMaybePropertyMappings_NestedComposite_IncludesNestedColumns(bool sqlServer)
     {
         using var context = CreateContext(sqlServer);
 
         var mapping = Find(context, nameof(DiagnosticEntity.Destination));
 
-        mapping.StorageKind.Should().Be(MaybeStorageKind.SeparateTable);
-        mapping.TableName.Should().Be("DiagnosticEntity_Destination");
-        mapping.StorageReason.Should().Contain("nested owned").And.Contain("DeliveryFee");
+        mapping.StorageKind.Should().Be(MaybeStorageKind.TableSplit);
+        mapping.TableName.Should().Be("Diagnostics");
         var amount = mapping.Columns.Items.Single(column => column.PropertyPath == "DeliveryFee.Amount");
-        amount.TableName.Should().Be(mapping.TableName);
-        amount.ColumnName.Should().Be("DeliveryFee");
-        amount.IsNullable.Should().BeFalse();
+        amount.ColumnName.Should().Be("Destination_DeliveryFee");
+        amount.IsNullable.Should().BeTrue();
         mapping.Columns.Items.Single(column => column.PropertyPath == "DeliveryFee.Currency")
-            .ColumnName.Should().Be("DeliveryFeeCurrency");
+            .ColumnName.Should().Be("Destination_DeliveryFeeCurrency");
     }
 
     [Theory]
@@ -159,7 +156,7 @@ public partial class MaybeMappingDiagnosticsTests
             .And.Contain("table=app.Diagnostics")
             .And.Contain("Address_Street").And.Contain("Address_ZipCode")
             .And.Contain("table=custom.CustomPeriods")
-            .And.Contain("period_start").And.Contain("non-nullable")
+            .And.Contain("period_start").And.Contain("Period_Start")
             .And.Contain("DeliveryFee.Amount").And.Contain("fee_amount");
         context.Model.ToMaybeMappingDebugString().Should().Be(debug);
     }

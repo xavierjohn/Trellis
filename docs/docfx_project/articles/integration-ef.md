@@ -8,7 +8,7 @@ audience: [developer]
 ---
 # Entity Framework Core Integration
 
-`Trellis.EntityFrameworkCore` maps Trellis value objects, `Maybe<T>`, owned composites, and aggregate ETags into EF Core, and turns `SaveChangesAsync` exceptions into `Result<T>` failures so repositories stay on the railway.
+`Trellis.EntityFrameworkCore` maps Trellis value objects, `Maybe<T>`, composite values, and aggregate ETags into EF Core, and turns `SaveChangesAsync` exceptions into `Result<T>` failures so repositories stay on the railway.
 
 ## Patterns Index
 
@@ -17,7 +17,7 @@ audience: [developer]
 | Wire EF conventions for Trellis types (compile-time, AOT-friendly) | `configurationBuilder.ApplyTrellisConventionsFor<TContext>()` | [Conventions and interceptors](#conventions-and-interceptors) |
 | Wire EF conventions via runtime assembly scan | `configurationBuilder.ApplyTrellisConventions(typeof(TContext).Assembly)` | [Conventions and interceptors](#conventions-and-interceptors) |
 | Register `Maybe<T>` query rewriting, ETag, and timestamp interceptors | `optionsBuilder.AddTrellisInterceptors()` | [Conventions and interceptors](#conventions-and-interceptors) |
-| Mark a composite value object as EF-owned | `[OwnedEntity]` on a `partial` class inheriting `ValueObject` | [Owned composites](#owned-composites) |
+| Map a composite value object | `[OwnedEntity]` on a `partial` class inheriting `ValueObject` | [Composite value objects](#composite-value-objects) |
 | Query for an optional row | `FirstOrDefaultMaybeAsync(predicate, ct)` | [Querying](#querying) |
 | Query for a required row, fail with a typed error | `FirstOrDefaultResultAsync(predicate, error, ct)` | [Querying](#querying) |
 | Filter / order an `IQueryable<T>` by a `Maybe<TInner>` property | `WhereHasValue` / `WhereEquals` / `OrderByMaybe` (and friends) | [Querying Maybe properties](#querying-maybe-properties) |
@@ -40,8 +40,8 @@ audience: [developer]
 Moving an aggregate from in-memory to EF Core surfaces a few constraints that don't exist in memory and aren't obvious until the mapping step. Check these before persisting a new aggregate:
 
 - **`Maybe<T>` properties must be `partial` on a `partial` type.** A non-`partial` `Maybe<T>` property raises `TRLS035`; the declaring type must also be `partial` so the convention generator can emit the storage member (a `partial` property inside a non-`partial` type is a C# compile error). See [Querying Maybe properties](#querying-maybe-properties).
-- **Model single-column value objects as scalars, not composites.** A *composite* `ValueObject` (a multi-member VO) in the scanned assembly is auto-mapped as an owned composite, so a composite VO that exposes *derived* members (a computed `Segments` collection, a `Parent`) makes EF try to map a collection. Model single-column values as a scalar `Required*<TSelf>` (mapped via a value converter, not owned) and expose derived data as **methods**, not mapped properties. See [Owned composites](#owned-composites).
-- **Owned composites need a parameterless constructor.** Mark the `partial ValueObject` with `[OwnedEntity]` so the generator emits the private parameterless constructor EF requires; a hand-written owned type must declare one itself. See [Owned composites](#owned-composites).
+- **Model single-column value objects as scalars, not composites.** A *composite* `ValueObject` (a multi-member VO) in the scanned assembly is auto-mapped as a complex type, so a composite VO that exposes *derived* members (a computed `Segments` collection, a `Parent`) makes EF try to map a collection. Model single-column values as a scalar `Required*<TSelf>` (mapped via a value converter) and expose derived data as **methods**, not mapped properties. See [Composite value objects](#composite-value-objects).
+- **Composite values need a parameterless constructor.** Mark the `partial ValueObject` with `[OwnedEntity]` so the generator emits the private parameterless constructor EF requires; otherwise declare one yourself. See [Composite value objects](#composite-value-objects).
 - **Register the conventions and interceptors.** `ApplyTrellisConventions(...)` (or the source-generated `ApplyTrellisConventionsFor<TContext>()`) plus `AddTrellisInterceptors()` wire scalar / `Maybe<T>` / composite / ETag mapping. See [Conventions and interceptors](#conventions-and-interceptors).
 - **Owned-collection children with a domain-assigned key are handled for you.** When an `OwnsMany` child declares its own primary key (for example `Guid Id` or `long SequenceNumber`), `ApplyTrellisConventions(...)` marks it `ValueGenerated.Never`, so the application-assigned value persists on every provider — no manual `ValueGeneratedNever()`, no SQL Server `IDENTITY` insert error (`544`), and no spurious 409 when a child is added to an already-loaded parent. A *keyless* owned type (EF Core synthesizes the surrogate key) still follows the provider rules for store-generated keys. See [Owned collections with a domain-assigned key](../api_reference/trellis-api-efcore.md#owned-collections-with-a-domain-assigned-key).
 
@@ -54,7 +54,7 @@ Moving an aggregate from in-memory to EF Core surfaces a few constraints that do
 | `ModelConfigurationBuilderExtensions.ApplyTrellisConventions(params Assembly[])` | Conventions | Runtime scan; registers scalar converters, `Maybe<T>` / composite / `Money` / ETag / transient conventions. Always includes `Trellis.Core` (base `Required*` types), `Trellis.Primitives`, and `Trellis.Authorization` in the scan so built-in primitives (`EmailAddress`, `Url`, …) and `ActorId` work without an explicit hand-in. |
 | `GeneratedTrellisConventions.ApplyTrellisConventionsFor<TContext>()` | Conventions (source-generated) | Compile-time discovery alternative; no reflection. |
 | `DbContextOptionsBuilderExtensions.AddTrellisInterceptors([TimeProvider])` | Interceptors | Singleton `MaybeQueryInterceptor`, `ScalarValueQueryInterceptor`, `AggregateETagInterceptor`, `EntityTimestampInterceptor`. |
-| `OwnedEntityAttribute` | Attribute | Marks a `partial ValueObject` as EF-owned; generator emits the private parameterless constructor. |
+| `OwnedEntityAttribute` | Attribute | Generates the private parameterless constructor for a `partial ValueObject`. |
 | `QueryableExtensions.FirstOrDefaultMaybeAsync<T>` / `SingleOrDefaultMaybeAsync<T>` | Query | Returns `Task<Maybe<T>>`; absence → `Maybe<T>.None`. |
 | `QueryableExtensions.FirstOrDefaultResultAsync<T>` | Query | Returns `Task<Result<T>>`; absence → **the exact `Error` you supplied** (does not invent one). |
 | `QueryableExtensions.Where(Specification<T>)` | Query | Applies a Trellis specification expression. |
@@ -155,9 +155,9 @@ Both convention paths register the same set: scalar converters, `MaybeConvention
 > [!WARNING]
 > `ApplyTrellisConventions(...)` only discovers composite value objects in the assemblies you pass in (plus `Trellis.Core`, `Trellis.Primitives`, and `Trellis.Authorization`). If a composite type lives in another assembly, include it.
 
-## Owned composites
+## Composite value objects
 
-Composite value objects use **owned-type** mapping, not scalar conversion. Mark them with `[OwnedEntity]` so the generator emits the private parameterless constructor EF Core needs for materialization.
+`Money` and composite value objects are mapped as EF Core **complex types**, so one instance can be assigned to several properties and entities. Mark them with `[OwnedEntity]` so the generator emits the private parameterless constructor EF Core needs for materialization.
 
 ```csharp
 using Trellis;
@@ -192,7 +192,7 @@ Rules enforced by analyzers and conventions:
 
 - The class must be `partial` and inherit `ValueObject`.
 - Use `{ get; private set; }` — `{ get; init; }` is flagged by `TRLS022` (round-trip not guaranteed).
-- A `Maybe<T>` over an owned composite stays inline when EF Core can model it safely; when the owned value contains nested owned types or non-nullable value-type members, Trellis switches to a separate owned table to avoid invalid nullable inline mapping.
+- Columns live in the owner's table, including for `Maybe<T>`. Collections of value objects, and composites that contain one, stay owned. See [Value object storage and migrations](../api_reference/trellis-api-efcore.md#value-object-storage-and-migrations), also when upgrading an existing database.
 
 ## Querying
 
@@ -313,7 +313,7 @@ public sealed class CustomerRepository(AppDbContext db)
 
 ### Bulk updates over Maybe
 
-For `ExecuteUpdate` over scalar `Maybe<T>` properties, use the dedicated setters; they map to the storage member directly. Composite owned `Maybe<T>` is not supported and will throw.
+For `ExecuteUpdate` over `Maybe<T>` properties, scalar or composite, use the dedicated setters; they map to the storage member directly.
 
 ```csharp
 using Trellis.EntityFrameworkCore;

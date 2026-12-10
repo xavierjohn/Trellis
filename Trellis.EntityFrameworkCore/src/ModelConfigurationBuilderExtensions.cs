@@ -188,7 +188,7 @@ public static class ModelConfigurationBuilderExtensions
 
         var compositeSet = composites as HashSet<Type> ?? new HashSet<Type>(composites);
         configurationBuilder.Conventions.Add(static _ => new ScalarValueObjectPropertyConvention());
-        configurationBuilder.Conventions.Add(static _ => new MaybeConvention());
+        configurationBuilder.Conventions.Add(_ => new MaybeConvention(compositeSet));
         configurationBuilder.Conventions.Add(_ => new CompositeValueObjectConvention(compositeSet));
         configurationBuilder.Conventions.Add(static _ => new MoneyConvention());
         configurationBuilder.Conventions.Add(static _ => new AggregateETagConvention());

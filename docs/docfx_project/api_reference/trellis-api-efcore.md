@@ -22,9 +22,9 @@ expression rewriting remains required for its supported query shapes. This is no
 blanket removal of casts: converting a scalar value object to its primitive can still
 produce a SQL `CAST`, including widening a bounded string to `nvarchar(max)`. Keep typed
 value-object comparisons/projections when no primitive conversion is needed, and inspect
-provider SQL rather than assuming every conversion is a no-op. Existing owned,
-composite, optional, and Money mappings are retained: this upgrade does not opt into
-complex types or require a schema migration.
+provider SQL rather than assuming every conversion is a no-op. `Money` and composite
+value objects are mapped as complex types; if you are upgrading an existing database, review
+[Value object storage and migrations](#value-object-storage-and-migrations).
 
 SQL Server now defaults to compatibility level 160. For an older database, explicitly
 configure the provider, for example `UseSqlServer(connectionString, sql => sql.UseCompatibilityLevel(150))`,
@@ -51,7 +51,6 @@ Use this table to find the canonical Trellis API for the most common EF Core tas
 | Goal | Use this | See |
 |---|---|---|
 | Filter an `IQueryable<T>` by a `Maybe<TInner>` property (`<`, `<=`, `>`, `>=`, string methods, presence, equality) | `WhereHasValue(x => x.M, value => value < cutoff)` / `WhereHasValue(x => x.M)` / `WhereEquals` / `WhereNone` | [`MaybeQueryableExtensions`](#maybequeryableextensions) |
-| Use the same `Money` or composite value on two properties or entities | Assign a separate copy to each; a shared instance can make `Add` or `SaveChanges` throw | [Common traps](#common-traps) |
 | Order an `IQueryable<T>` by a `Maybe<TInner>` property | `OrderByMaybe` / `OrderByMaybeDescending` / `ThenByMaybe` / `ThenByMaybeDescending` | [`MaybeQueryableExtensions`](#maybequeryableextensions) |
 | Make `Maybe<T>.GetValueOrDefault(d)` and similar expressions translate in EF queries (alternative to the helpers above when you must write a raw expression) | Register `AddTrellisInterceptors()` on the `DbContextOptionsBuilder`. The `MaybeQueryInterceptor` rewrites supported `Maybe<T>` calls to SQL. Prefer the `WhereXxx` helpers above when available. | [`DbContextOptionsBuilderExtensions`](#dbcontextoptionsbuilderextensions), [`MaybeQueryInterceptor`](#maybequeryinterceptor) |
 | Index a `Maybe<T>` property (avoids TRLS016 by mapping to the storage member) | `entityTypeBuilder.HasTrellisIndex(x => x.M)` (or composite `x => new { x.M, x.Other }`) | [`MaybeEntityTypeBuilderExtensions`](#maybeentitytypebuilderextensions) |
@@ -59,7 +58,8 @@ Use this table to find the canonical Trellis API for the most common EF Core tas
 | Save with retry-on-collision for system-generated unique keys (short codes, slugs, tokens) — detaches only the conflicting entries, calls back to regenerate the key in place, re-Adds, retries | `db.SaveChangesWithRetryAsync(shouldRetry, regenerate, maxAttempts: 3)` (only `Added` entries; sibling aggregates and entries promoted via `entry.State = Added` are preserved; concurrency exceptions bypass `shouldRetry`) | [`DbContextRetryExtensions`](#dbcontextretryextensions) |
 | Insert a row idempotently on a unique constraint (worker outboxes, "save unless exists" deduplication, redelivered events) — converts a unique-key violation into a failed `Result<TEntity>` carrying an `Error.Conflict` with reason code `"duplicate.key"` and provider-extracted `ConstraintName` / `ConstraintTableName`, and detaches the introduced graph on the duplicate path | `db.TryInsertUniqueAsync(entity, ct)` (requires a clean change tracker; FK / concurrency / cancellation / connection exceptions propagate) | [`DbContextIdempotencyExtensions`](#dbcontextidempotencyextensions) |
 | Update a `Maybe<T>` property via EF Core `ExecuteUpdate` | `MaybeUpdateExtensions.SetMaybeValue(...)` (set Some) / `SetMaybeNone(...)` (clear) | [`MaybeUpdateExtensions`](#maybeupdateextensions) |
-| Mark a composite value object as EF-owned (replaces `OwnsOne`/`OwnsMany` boilerplate) | `[OwnedEntity]` on the value-object class. Init-only setters are flagged by TRLS022 — use `{ get; private set; }`. | [`OwnedEntityAttribute`](#ownedentityattribute) |
+| Map a composite value object (no `OwnsOne` / `ComplexProperty` boilerplate) | Inherit `ValueObject` and add `[OwnedEntity]` for the materialization constructor. Init-only setters are flagged by TRLS022 — use `{ get; private set; }`. | [`OwnedEntityAttribute`](#ownedentityattribute), [Value object storage](#value-object-storage-and-migrations) |
+| Rename or index a `Money` or composite column, or upgrade an existing database | `ComplexProperty(...)` and `HasIndex(x => x.Value.Member)`; review the migration | [Value object storage and migrations](#value-object-storage-and-migrations) |
 | Wire Trellis EF conventions in `ConfigureConventions` (preferred — compile-time, no reflection) | `configurationBuilder.ApplyTrellisConventionsFor<TContext>()` (source-generated) | [`GeneratedTrellisConventions`](#generatedtrellisconventions-source-generated) |
 | Wire Trellis EF conventions via runtime assembly scan (fallback) | `configurationBuilder.ApplyTrellisConventions(typeof(TContext).Assembly)` | [`ModelConfigurationBuilderExtensions`](#modelconfigurationbuilderextensions) |
 | Wire `MaybeQueryInterceptor`, `EntityTimestampInterceptor`, ETag, and scalar-value interceptors in one call | `optionsBuilder.AddTrellisInterceptors()` (overloads accept a `TimeProvider`) | [`DbContextOptionsBuilderExtensions`](#dbcontextoptionsbuilderextensions) |
@@ -77,10 +77,9 @@ Use this table to find the canonical Trellis API for the most common EF Core tas
 - Do not hide overdue/date predicates inside repositories when the domain needs a reusable concept. Put the predicate in a `Specification<T>` and let repositories consume it.
 - For EF `IQueryable` predicates over `Maybe<T>`, prefer `MaybeQueryableExtensions.WhereXxx` helpers over sentinel `GetValueOrDefault(...)` expressions when there is a matching helper.
 - Under `AddTrellisUnitOfWork<TContext>()`, repositories stage changes only; the mediator transaction behavior commits.
-- **Never reuse a `Money` or composite value object instance; assign a copy.** Both are mapped as EF owned types, and EF Core ties a tracked owned instance to one owner, even though equal values are interchangeable in the domain. Reusing one across properties or entities (including `order.Total = order.Subtotal`) can throw `InvalidOperationException`: from `Add` / `AddRange` for a new entity, or from `SaveChanges` for a tracked one, with messages such as "cannot have multiple owners pointing to the same instance" or "is part of a key and so cannot be modified". Some combinations happen to succeed, depending on what EF is tracking, so do not rely on it. Copy nested members too: a new composite that holds the same inner `Money` still shares it. Example: `order.Total = Money.Create(order.Subtotal.Amount, order.Subtotal.Currency.Value);`.
 - `WithinBounds` is only a conservative rectangular prefilter. Use `WithinRadius` when exact spherical membership matters; it combines that prefilter with an exact distance predicate.
 - A distance cursor is valid only for the same origin, radius, filters, sort directions, and distance-algorithm version. Replace the seek definition's codec with a query-bound codec via `WithCodec`; do not accept a default `(distance, id)` cursor across changed query context.
-- **Composite value objects need a parameterless constructor for EF Core materialization.** `[OwnedEntity]` (on a `partial` class with `{ get; private set; }` properties) generates a private one. `[OwnedEntity]` is **optional**: composite value objects are registered as owned types by convention (from `ValueObject` inheritance), not by the attribute — the attribute exists *only* to generate the parameterless constructor. So you have two equivalent options: annotate with `[OwnedEntity]`, **or** declare a private parameterless constructor yourself (as `Money` does). A mapped composite value object with neither fails fast at model-build with an actionable `TrellisPersistenceMappingException` naming the type — replacing EF Core's cryptic "No suitable constructor was found".
+- **Composite value objects need a parameterless constructor for EF Core materialization.** `[OwnedEntity]` (on a `partial` class with `{ get; private set; }` properties) generates a private one. `[OwnedEntity]` is **optional** (and, despite its name, does not make the type owned): composite value objects are mapped as complex types by convention (from `ValueObject` inheritance), not by the attribute — the attribute exists *only* to generate the parameterless constructor. So you have two equivalent options: annotate with `[OwnedEntity]`, **or** declare a private parameterless constructor yourself (as `Money` does). A mapped composite value object with neither fails fast at model-build with an actionable `TrellisPersistenceMappingException` naming the type — replacing EF Core's cryptic "No suitable constructor was found".
   - **`[OwnedEntity]` is convenient but not EF-free; the hand-written constructor is.** The attribute is a type in `Trellis.EntityFrameworkCore`, so a class that *applies* `[OwnedEntity]` makes its assembly reference `Trellis.EntityFrameworkCore` — and EF Core comes along as a transitive dependency. `ReferenceOutputAssembly="false"` does not strip a reference to a type you actually use, so it does not change this. Referencing the package **analyzer-only** (`OutputItemType="Analyzer" ReferenceOutputAssembly="false"`) is still the right way to pull *just the bundled generators* — the `[OwnedEntity]` constructor generator and the `partial Maybe<T>` generator — into a domain layer, and is required if that layer uses `partial Maybe<T>` properties; but a layer that *applies* `[OwnedEntity]` is not EF-free regardless. For a domain value object that must stay genuinely free of any EF Core dependency, declare the `private` parameterless constructor by hand (as `Money` does) — that uses no type from `Trellis.EntityFrameworkCore` and needs no reference to it at all.
 - **`Maybe<T>` natural-form equality (`c.Phone == Maybe.From(value)`, `c.Phone == Maybe<T>.None`).** Translates correctly when `AddTrellisInterceptors()` is registered. The companion `MaybeEvaluatableExpressionFilterPlugin` keeps the three literal operand shapes — `Maybe<T>.None`, `default(Maybe<T>)`, and `Maybe.From(value)` — un-funcletized so `MaybeExpressionRewriter` translates `== Maybe.From(value)` to `_field = @p` and `== Maybe<T>.None` to `_field IS NULL`. **Do not** compare against a captured `Maybe<T>` local (e.g., `var m = Maybe.From(value); .Where(c => c.Phone == m)`); funcletization extracts the local to a `QueryParameterExpression` and the rewriter throws `InvalidOperationException` (a strict improvement over the historic silent `IS NULL` miss-query). Inline `Maybe.From(value)` at the comparison site, or use `MaybeQueryableExtensions.WhereEquals(c => c.Phone, value)`.
 - **Do not project a bare `Maybe<T>` property in a `.Select(c => c.Phone)` clause inside EF queries.** `MaybeQueryInterceptor` rewrites bare `c.Phone` to `EF.Property<T?>(c, "_phone")`, which changes the projection's lambda return type from `Maybe<T>` to `T?` and produces an EF translation error. Project the storage value instead via `.Select(c => c.Phone.GetValueOrDefault(default))` (with `AddTrellisInterceptors()` registered) or fetch the entity and read `Phone` after materialization.
@@ -94,7 +93,7 @@ Use this table before writing predicates over `Maybe<T>` so fake repositories, E
 | Reusable `Specification<T>.ToExpression()` used by both EF and `FakeRepository<T,TId>` | Use a natural expression that does not duplicate fake-only logic, usually `x.M.GetValueOrDefault(sentinel) < value` or a parenthesized immediate guard `(x.M.HasValue && x.M.Value < value)`. | EF translation requires `ApplyTrellisConventions(...)` or `ApplyTrellisConventionsFor<TContext>()` plus `optionsBuilder.AddTrellisInterceptors()`. |
 | Ad-hoc EF `IQueryable<T>` filtering or ordering | Prefer `WhereHasValue(x => x.M, value => value < cutoff)`, `WhereHasValue(x => x.M)`, `WhereNone`, `WhereEquals`, `OrderByMaybe`, etc. | These helpers target the mapped storage member directly and do not require the `MaybeQueryInterceptor` for that specific predicate. Scalar value-object `.Value` access still requires `ScalarValueQueryInterceptor` (included in `AddTrellisInterceptors()`). |
 | Projection after filtering for presence | Filter first with `.Where(x => x.M.HasValue)` or `.WhereHasValue(x => x.M)`, then project the value. | This is the shape TRLS013 can recognize; projecting `.Value` before a presence filter is unsafe. |
-| `ExecuteUpdate` over `Maybe<T>` | Use `SetMaybeValue(...)` or `SetMaybeNone(...)`. | Composite owned `Maybe<T>` values are not supported by the scalar update helpers. |
+| `ExecuteUpdate` over `Maybe<T>` | Use `SetMaybeValue(...)` or `SetMaybeNone(...)`. | Works for scalar and composite values. Composites that stay owned are not supported (EF Core reports a `SetProperty` translation error), and `SetMaybeValue` fails for a value stored with a [discriminator](#value-object-storage-and-migrations). |
 
 Never write a different predicate for `FakeRepository` than for EF. If a reusable concept matters to the domain, put it in a `Specification<T>` and run the same expression in both paths.
 
@@ -597,8 +596,8 @@ public static class MaybeUpdateExtensions
 
 | Signature | Returns | Description |
 | --- | --- | --- |
-| `public static UpdateSettersBuilder<TEntity> SetMaybeValue<TEntity, TInner>(this UpdateSettersBuilder<TEntity> updateSettersBuilder, Expression<Func<TEntity, Maybe<TInner>>> propertySelector, TInner value) where TEntity : class where TInner : notnull` | `UpdateSettersBuilder<TEntity>` | Sets a mapped scalar `Maybe<TInner>` property inside `ExecuteUpdate`; throws for composite owned types. |
-| `public static UpdateSettersBuilder<TEntity> SetMaybeNone<TEntity, TInner>(this UpdateSettersBuilder<TEntity> updateSettersBuilder, Expression<Func<TEntity, Maybe<TInner>>> propertySelector) where TEntity : class where TInner : notnull` | `UpdateSettersBuilder<TEntity>` | Writes SQL `NULL` to a mapped scalar `Maybe<TInner>` property inside `ExecuteUpdate`; throws for composite owned types. |
+| `public static UpdateSettersBuilder<TEntity> SetMaybeValue<TEntity, TInner>(this UpdateSettersBuilder<TEntity> updateSettersBuilder, Expression<Func<TEntity, Maybe<TInner>>> propertySelector, TInner value) where TEntity : class where TInner : notnull` | `UpdateSettersBuilder<TEntity>` | Sets a mapped scalar or complex `Maybe<TInner>` property inside `ExecuteUpdate`; not supported for composites that stay owned. |
+| `public static UpdateSettersBuilder<TEntity> SetMaybeNone<TEntity, TInner>(this UpdateSettersBuilder<TEntity> updateSettersBuilder, Expression<Func<TEntity, Maybe<TInner>>> propertySelector) where TEntity : class where TInner : notnull` | `UpdateSettersBuilder<TEntity>` | Writes SQL `NULL` to a mapped scalar or complex `Maybe<TInner>` property inside `ExecuteUpdate`; not supported for composites that stay owned. |
 
 ### `MaybeEntityTypeBuilderExtensions`
 
@@ -649,15 +648,15 @@ Diagnostic record describing how a `Maybe<T>` property resolved to an EF Core ma
 | `MappedBackingFieldName` | `string` | Generated or configured storage-member (private backing field) name used by the EF model. |
 | `InnerType` | `Type` | `T` from `Maybe<T>`. |
 | `StoreType` | `Type` | CLR type EF Core persists for the storage member. |
-| `IsMapped` | `bool` | `true` when a backing field or owned navigation mapping exists. |
+| `IsMapped` | `bool` | `true` when a backing field, complex property or owned navigation mapping exists. |
 | `IsNullable` | `bool` | `true` when the EF mapping is nullable/optional. |
 | `ColumnName` | `string?` | Representative relational column name, if available. |
 | `ProviderClrType` | `Type?` | Provider CLR type after conversion, if available. |
-| `StorageKind` | `MaybeStorageKind` | Finalized storage classification: `Unmapped`, `Scalar`, `Owned` (no relational table), `TableSplit`, or `SeparateTable`. Table sharing compares both table name and schema with the immediate owner. |
+| `StorageKind` | `MaybeStorageKind` | Finalized storage classification: `Unmapped`, `Scalar`, `Owned` (no relational table), `TableSplit`, `SeparateTable`, or `Complex` (no relational table). Table sharing compares both table name and schema with the immediate owner. |
 | `TableName` | `string?` | Primary table for the scalar or owned root, or null without a table mapping. |
 | `Schema` | `string?` | Root table schema, or null for the provider's default. |
-| `Columns` | `EquatableArray<MaybeColumnMapping>` | All table-column mappings, including ownership keys and recursively owned values. Nested values may target other tables. Use `.Items` for LINQ; sequence equality preserves record value semantics. |
-| `StorageReason` | `string?` | Reason recorded when Trellis selects the separate-table fallback, naming nested owned navigations and/or non-nullable value-type properties. Null when no convention reason is known, including explicit table overrides and the specialized `Maybe<Money>` mapping. |
+| `Columns` | `EquatableArray<MaybeColumnMapping>` | All table-column mappings, including ownership keys and recursively nested complex and owned values. Nested values may target other tables. Use `.Items` for LINQ; sequence equality preserves record value semantics. |
+| `StorageReason` | `string?` | Reason recorded when Trellis selects the separate-table fallback for a composite that stays owned, naming nested owned navigations and/or non-nullable value-type properties. Null when no convention reason is known, including explicit table overrides and the specialized `Maybe<Money>` mapping. |
 
 The original positional constructor and deconstruction remain unchanged; the new properties
 are init-only diagnostics populated by `GetMaybePropertyMappings`. Existing `ColumnName`
@@ -680,12 +679,13 @@ engine. It does not compare the model with a previous version.
 ### `MaybeStorageKind`
 
 ```csharp
-public enum MaybeStorageKind { Unmapped, Scalar, Owned, TableSplit, SeparateTable }
+public enum MaybeStorageKind { Unmapped, Scalar, Owned, TableSplit, SeparateTable, Complex }
 ```
 
 `Scalar` denotes a mapped scalar backing field. `Owned` denotes a mapped owned navigation
-without a relational table. `TableSplit` shares the immediate owner's table/schema;
-`SeparateTable` differs in either. `Unmapped` means neither mapping was found.
+without a relational table. `TableSplit` (complex and table-split owned values) shares the immediate owner's table/schema;
+`SeparateTable` differs in either. `Complex` denotes a complex property without a relational table.
+`Unmapped` means no mapping was found.
 
 ### `MaybeColumnMapping`
 
@@ -912,9 +912,9 @@ public static string ToMaybeMappingDebugString(this DbContext dbContext)
 - `ScalarValueObjectPropertyConvention` is internal. It maps **constructor-bound** (get-only) Trellis value-object properties — both scalar value objects and symbolic enum (`RequiredEnum<T>`) value objects — the idiomatic aggregate/entity shape where the value object is supplied only through the constructor (e.g. `public CustomerId CustomerId { get; }` set in the constructor). EF Core discovers a *settable* value-object property through its setter, but a get-only one is not auto-discovered, so EF Core's constructor binding fails with `Cannot bind '<param>' in '<Type>(...)'`. This convention adds the matching property at entity-type-added time so the registered scalar converter applies and the constructor parameter binds — the automated equivalent of an explicit `builder.Property(x => x.CustomerId).HasConversion(...)` in `OnModelCreating`.
 - `AggregateETagInterceptor` is internal. `AddTrellisInterceptors()` uses it to generate new `Guid.NewGuid().ToString("N")` ETags for `Added` and `Modified` aggregates, promote `Unchanged` aggregate roots when loaded dependents are `Added`, `Modified`, or `Deleted`, and sync `OriginalValue` after save when `acceptAllChangesOnSuccess` is `false` (including async post-commit hooks where cancellation is requested after the database commit is already durable).
 - `AggregateTransientPropertyConvention` is internal. It explicitly ignores `IAggregate.IsChanged`.
-- `MaybeConvention` is internal. It ignores the `Maybe<T>` CLR property, requires the generated `_camelCase` storage member, maps scalar `Maybe<T>` properties to nullable backing-field columns, and maps `Maybe<T>` where `T` is already owned as an optional ownership navigation.
-- `CompositeValueObjectConvention` is internal. It only registers composite value objects discovered in the assemblies passed to `ApplyTrellisConventions` (plus built-in Trellis primitives scanning for scalar value objects). For **required** composite owned types, the inner columns are mapped onto the parent table using the owner navigation name as the prefix (e.g., `ShippingAddress_City`). EF Core itself produces those names for owned-type table-splitting and explicit `OwnsOne` (it prepends `{navigation}_` per ownership level — see `RelationalPropertyExtensions.GetDefaultColumnName(property, storeObject)`), and applies the prefix automatically to any owned property with no explicit column-name annotation. The convention therefore defers to EF for plain scalars and only **removes** the bare name that `MaybeConvention` stamps on inner `Maybe<T>` scalar backing fields (which would otherwise bypass the prefix), and hands nested `Money` the chained prefix for `MoneyConvention` — keeping two same-type composites on one entity (e.g., `BillingAddress` + `ShippingAddress`) from colliding. This applies only to composites that **table-split into their owner**: a composite owned in its **own** table (an owned collection, an explicit `ToTable`, or the separate-table fallback below) is left untouched, because no navigation prefix applies there and `MaybeConvention`'s clean `{PropertyName}` is already the correct column (removing it would leak the raw `_camelCase` backing-field name). Removal uses the convention configuration source, so user-configured column names are preserved. For `Maybe<T>` composite owned types the navigation is a backing field (EF would prefix with the field name), so the convention instead sets the clean `{PropertyName}_` prefix explicitly and marks the columns nullable — but only when table-splitting is valid; it switches to a separate table named `{OwnerTypeName}_{PropertyName}` when nested owned navigations exist **or** when the owned type contains non-nullable value-type properties.
-- `MoneyConvention` is internal. It registers `Money` as an owned type, names the amount column `{PropertyName}`, names the currency column `{PropertyName}Currency`, sets `decimal(18,3)` precision/scale for `Amount`, and handles optional `Maybe<Money>` columns through the annotation written by `MaybeConvention`. The amount facets are deliberate framework configuration, so SQL Server does not emit `DecimalTypeDefaultWarning`; unrelated unconfigured `decimal` properties still warn, and explicit application `HasPrecision(...)` configuration remains authoritative. A required `Money` nested inside a composite value object chains the owner prefix (e.g., `Destination_DeliveryFee` / `Destination_DeliveryFeeCurrency`).
+- `MaybeConvention` is internal. It ignores the `Maybe<T>` CLR property, requires the generated `_camelCase` storage member, maps scalar `Maybe<T>` properties to nullable backing-field columns, and maps `Maybe<T>` where `T` is `Money` or a composite value object as an optional complex property (an optional ownership navigation for composites that stay owned).
+- `CompositeValueObjectConvention` is internal. It registers the composite value objects discovered by `ApplyTrellisConventions` so EF Core finds them, then replaces each single-valued navigation with a complex property as it is added. Collections, composites that contain a collection of value objects or an entity, and explicit `OwnsOne` configuration stay owned. It names complex columns from the public property path and adds a discriminator to an optional value that has no required member. All of this uses the convention configuration source, so explicit configuration wins. See [Value object storage and migrations](#value-object-storage-and-migrations).
+- `MoneyConvention` is internal. It sets `decimal(18,3)` precision/scale for `Amount` and maximum length 3 for `Currency`, and names the columns of `Money` values that stay owned (`{PropertyName}`, `{PropertyName}Currency`). The amount facets are deliberate framework configuration, so SQL Server does not emit `DecimalTypeDefaultWarning`; unrelated unconfigured `decimal` properties still warn, and explicit application `HasPrecision(...)` configuration remains authoritative.
 - `ValueObjectMappingGuardConvention` is internal. Runs after `MaybeConvention` and `MoneyConvention` during model finalization and throws an actionable `InvalidOperationException` when an entity still has a scalar property whose CLR type is `Money` or `Maybe<T>` — the typical cause is an explicit `builder.Property(x => x.SomeMoneyOrMaybe)` call in `OnModelCreating` that bypasses the auto-mapping conventions. Replaces EF Core's cryptic "*property could not be mapped because the database provider does not support this type*" error with a message that names the offending entity + property and points to the correct pattern (do nothing for `Money`; declare `partial Maybe<T>` for Maybe).
 - `OwnedCollectionKeyConvention` is internal. For an owned collection (`OwnsMany`) whose child declares its **own** primary key — a domain-assigned key such as `Guid Id` or `long SequenceNumber`, as opposed to the surrogate key EF Core synthesizes for a keyless owned type — it marks that key `ValueGenerated.Never` so the application-supplied value is persisted as-is. It applies the setting while the model is built (when ownership is established and when the child's primary key changes) rather than at finalization, so provider conventions — notably SQL Server's IDENTITY strategy — observe it before deciding store generation. This keeps an integer key from becoming an `IDENTITY` column (whose explicit insert throws `SqlException 544`) and stops a non-default key on a child added to an already-loaded parent from being mis-tracked as an `UPDATE` (zero rows ⇒ a spurious `DbUpdateConcurrencyException`). EF Core's synthesized shadow surrogate keys and the foreign-key columns linking a child to its owner are left untouched, and an explicit `ValueGeneratedOnAdd()` in `OnModelCreating` opts out (the setting uses the convention configuration source).
 - `MaybePartialPropertyGenerator`, `OwnedEntityGenerator`, and `ApplyTrellisConventionsForGenerator` are compiler-time helpers shipped in the `Trellis.EntityFrameworkCore.Generator.dll` assembly, which is bundled inside `Trellis.EntityFrameworkCore.nupkg` at `analyzers/dotnet/cs/` — there is no separate `Trellis.EntityFrameworkCore.Generator` NuGet package. `TRLS035` is reported only for non-partial auto-properties of type `Maybe<T>` whose containing type is partial. `TRLS036`, `TRLS037`, and `TRLS038` come from `[OwnedEntity]` validation and generation. (These IDs were `TRLSGEN100`–`TRLSGEN103` in v1; the unified `TRLS###` namespace is canonical — see `TrellisDiagnosticIds`.)
@@ -931,20 +931,86 @@ public static string ToMaybeMappingDebugString(this DbContext dbContext)
 
 `ApplyTrellisConventionsFor<TContext>()` is the reflection-free convention path. `ApplyTrellisConventions(typeof(SomeRootType).Assembly)` remains the broadest runtime scan and is still the right fallback when the context is private, generic, abstract, or otherwise skipped by source generation. The generated path removes Trellis' assembly scan and `MakeGenericType` converter construction; it does not make EF Core itself NativeAOT-supported.
 
-### `Maybe<T>` storage, owned types, and migrations
+### Value object storage and migrations
 
-`MaybeConvention` and `CompositeValueObjectConvention` together control how `Maybe<T>` properties are stored. Knowing the rules helps when authoring EF migrations:
+`Money` and composite value objects are mapped as EF Core **complex types**. They keep value semantics:
+one instance can be assigned to any number of properties and entities, and assigning an equal value
+leaves the entity unchanged. Their columns live in the declaring type's table.
 
-- **Scalar `Maybe<T>` (e.g., `Maybe<DateTimeOffset>`, `Maybe<EmailAddress>`).** The CLR `Maybe<T>` property is ignored; the source-generated `_camelCase` backing field is mapped as a **nullable column** named after the property (or the explicit `HasColumnName(...)` if configured). Migrations show this as a single nullable column. Use `MaybeUpdateExtensions.SetMaybeValue` / `SetMaybeNone` inside `ExecuteUpdate` and `MaybeQueryableExtensions.WhereHasValue` / `WhereNone` / etc. for predicates — these rewrite to the mapped storage member so the SQL targets the actual column.
-- **Array- and reference-typed `Maybe<T>` (e.g., `Maybe<byte[]>`).** Inner array and reference types map the same way as scalar `Maybe<T>`: the generated `_camelCase` backing field becomes the mapped, nullable persisted property (for `Maybe<byte[]>`, a nullable `varbinary`/`BLOB` per provider), with presence/absence expressed by the column being non-null/null. This is subject to the provider supporting the underlying type (arrays in particular). Use the same `WhereHasValue`/`WhereNone` and `SetMaybeValue`/`SetMaybeNone` helpers — do not hand-map the `Maybe<T>` CLR property.
-- **Composite `Maybe<T>` where `T` is an `[OwnedEntity]`/composite `ValueObject`.** `CompositeValueObjectConvention` decides between two storage shapes:
-  - **Table-splitting (default).** When the owned type contains only nullable value-type properties (or reference properties) and has no nested owned navigations, every column is mapped onto the parent table as nullable columns. `Maybe<T>.None` ⇒ all columns `NULL`.
-  - **Separate table.** When the owned type contains **non-nullable value-type properties** or **nested owned navigations**, `Maybe<T>` switches to a separate table named `{OwnerTypeName}_{PropertyName}` to preserve nullability semantics. Migrations will produce a child table with FK to the parent. Switching the inner shape of an owned type between these two regimes therefore generates a non-trivial migration (column drop + table create, or vice-versa) — review the generated migration and provide custom `Up`/`Down` data-copy steps when production data exists.
-- **`Maybe<Money>` specifically.** `MoneyConvention` honors the nullability annotation written by `MaybeConvention` so the amount/currency columns are emitted as nullable when the property is `Maybe<Money>`.
-- **Indexes — `HasTrellisIndex` vs `HasIndex`.** Use `MaybeEntityTypeBuilderExtensions.HasTrellisIndex(x => new { x.SubmittedAt, ... })` for **any** index selector that includes a `Maybe<T>` property — it resolves each `Maybe<T>` selector to the mapped `_camelCase` storage member before calling EF's `HasIndex`, so the index lands on the actual column instead of the unmapped CLR property (and avoids `TRLS016`). Plain `HasIndex` is correct only when every member in the selector is an ordinary mapped property; a selector that mixes ordinary and `Maybe<T>` members must use `HasTrellisIndex`.
-- **Inspection.** Call `db.GetMaybePropertyMappings()` (or `db.ToMaybeMappingDebugString()`) at startup to verify each `Maybe<T>` property's `StorageKind`, `TableName`, `Schema`, and complete `Columns` mappings before generating a migration. `StorageReason` records the separate-table fallback's triggering members when known; explicit overrides are reported from the actual model without inventing a reason.
+| Property | Columns |
+|---|---|
+| `Money Total` | `Total` (`decimal(18,3)`), `TotalCurrency` |
+| `Address ShippingAddress` | `ShippingAddress_{Member}` |
+| Nested value, e.g. `Location.DeliveryFee` | `{Property}_DeliveryFee`, `{Property}_DeliveryFeeCurrency` |
+| `partial Maybe<Money> Discount` | nullable `Discount`, `DiscountCurrency` |
+| `partial Maybe<Address> BillingAddress` | nullable `BillingAddress_{Member}`; all `NULL` means none |
+| Optional composite with no required member of its own (all optional, or made only of other values) | the same, plus `{Property}_Discriminator` (the value type's class name when present), which tells an empty value from none. A value with its own `Discriminator` member uses `{Property}_TrellisDiscriminator`. |
+| Same property name on unrelated types sharing one table (hierarchy siblings, table splitting) | prefixed with the type, e.g. `Car_Price`, `Boat_Price`. Adding such a type later therefore renames the existing type's columns. |
+| Value declared on an owned type that shares its owner's table | prefixed with the owned property, e.g. `Details_Price` |
 
+Two shapes stay **owned**, because EF Core complex types cannot express them:
 
+- **Collections of value objects.** Each element is a row in its own table, as before.
+- **A composite that contains a collection of value objects, or an entity** (a configured entity type, an
+  `IEntity`, or a class with an `Id`, `{Type}Id` or `[Key]` property). It keeps the earlier owned mapping:
+  required, it table-splits into its owner; as `Maybe<T>`, it can use a separate
+  `{OwnerTypeName}_{PropertyName}` table.
+
+EF Core ties a tracked owned instance to one owner, so for these two shapes only, assign a copy rather
+than reusing an instance. Computed properties (no setter or backing field) do not count.
+
+**JSON.** `ComplexProperty(...).ToJson()` stores a value in a JSON column, and `ComplexCollection(...).ToJson()`
+stores a collection of values with value semantics.
+
+**Customizing.** Configure a complex value with `ComplexProperty`, and index its members from the entity:
+
+```csharp
+builder.ComplexProperty(c => c.ShippingAddress, address =>
+    address.Property(a => a.PostalCode).HasColumnName("PostalCode").HasMaxLength(20));
+builder.HasIndex(c => c.ShippingAddress.Country);
+```
+
+`OwnsOne` still works, but turns that property back into an owned type with the one-owner limit.
+
+**EF Core limits on complex types** that differ from owned types:
+
+- `Include` is neither needed nor allowed; the value loads with its owner.
+- The property is not a navigation. Remove configuration such as `builder.Navigation(o => o.ShippingAddress).IsRequired()`,
+  which now fails at model building.
+- `HasData` cannot seed an entity that has a complex property. Seed with `UseSeeding` / `UseAsyncSeeding`.
+- A required value that is `null` makes `SaveChanges` throw `InvalidOperationException`. A value whose
+  members are all optional is the exception: `null` saves and reads back as an empty value.
+- A value stored with a discriminator cannot be used as a whole in `ExecuteUpdate` or in equality: `SetMaybeValue`,
+  `SetProperty`, `WhereEquals` and `==` throw `InvalidOperationException` ("No backing field could be found ...
+  Discriminator"). `SetMaybeNone`, `WhereHasValue`, `WhereNone` and member comparisons work. Give the value a
+  required member to avoid the discriminator, or load and save the entity.
+- The in-memory provider (`UseInMemoryDatabase`) cannot store or read complex types as of EF Core 11.0.1; it
+  throws `KeyNotFoundException`. Use SQLite in-memory for tests.
+
+**Upgrading a database created by an earlier version.** Review the generated migration before applying
+it; EF Core cannot move data for you.
+
+| Earlier schema | Now | In the migration |
+|---|---|---|
+| `Maybe<T>` member inside a value: `{Property}__{field}` (for example `Contact__nickname`) | `{Property}_{Member}` (`Contact_Nickname`) | Rename the column. |
+| Separate `{OwnerTypeName}_{PropertyName}` table for an optional composite with nested values or value-type members | Nullable columns on the owner's table | Add the columns, copy the rows, then drop the table. If the value also gets a discriminator (below), set it. |
+| Optional composite with no required member of its own | Adds `{Property}_Discriminator` | Set it to the value type's class name on rows where the value is present. Without it the value reads as none. |
+| `Maybe<T>` value inside another value: `{Member}` (`Fee`, `Where_City`) | `{Property}_{Member}` (`Quote_Fee`, `Quote_Where_City`) | Rename the columns. |
+| `Money` or `Maybe<T>` value inside an owned type that shares its owner's table: `{Member}` (`Price`) | `{OwnedProperty}_{Member}` (`Details_Price`) | Rename the columns. |
+| Unrelated types with the same property name in one table: `Price` plus an EF-generated name | `{Type}_{Property}` for each | Check which old column holds which type's data and copy it explicitly; the scaffolded renames can pair them wrongly. |
+
+Other columns normally keep their names. Earlier versions also named some optional columns after the
+storage field (for example `_billing_Street`), depending on the shape of the model, so compare the generated
+migration with your database rather than relying on this table alone.
+
+**Indexes and inspection.** Use `HasTrellisIndex` for any index selector that includes a scalar
+`Maybe<T>` property; plain `HasIndex` is correct for ordinary members, including members of a complex
+value. Call `db.GetMaybePropertyMappings()` (or `db.ToMaybeMappingDebugString()`) to check each
+`Maybe<T>` property's `StorageKind`, `TableName`, `Schema` and `Columns` before generating a migration.
+
+- **Scalar `Maybe<T>`** (for example `Maybe<DateTimeOffset>` or `Maybe<EmailAddress>`): the CLR property
+  is ignored and the generated `_camelCase` field is mapped as a nullable column named after the property.
+  Arrays such as `Maybe<byte[]>` map the same way, subject to provider support.
 
 ### Configure conventions, interceptors, and `Maybe<T>` querying
 

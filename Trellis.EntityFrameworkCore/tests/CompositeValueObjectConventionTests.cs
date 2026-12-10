@@ -45,19 +45,18 @@ public partial class CompositeValueObjectConventionTests : IDisposable
     #region Required composite VO — auto-owned
 
     [Fact]
-    public void RequiredAddress_AutoMapped_AsOwnedType()
+    public void RequiredAddress_AutoMapped_AsComplexType()
     {
         var entityType = Context.Model.FindEntityType(typeof(AddressEntity))!;
-        var navigation = entityType.FindNavigation(nameof(AddressEntity.ShippingAddress));
 
-        navigation.Should().NotBeNull();
-        navigation!.TargetEntityType.IsOwned().Should().BeTrue();
+        entityType.GetNavigations().Should().BeEmpty();
+        entityType.FindComplexProperty(nameof(AddressEntity.ShippingAddress)).Should().NotBeNull();
     }
 
     [Fact]
     public void RequiredAddress_ColumnsUseNavigationPrefix()
     {
-        var ownedType = GetOwnedType<AddressEntity>(nameof(AddressEntity.ShippingAddress));
+        var complexType = GetComplexType<AddressEntity>(nameof(AddressEntity.ShippingAddress));
 
         // EF Core's owned-type table-splitting maps a required owned scalar to a PREFIXED store
         // column (ShippingAddress_City), chaining the owner navigation name — see
@@ -66,25 +65,25 @@ public partial class CompositeValueObjectConventionTests : IDisposable
         // base name (bare "City"), which is not what lands in the table. The convention defers to
         // EF for these plain scalars; the prefix also matches the Maybe<composite> path and
         // explicit OwnsOne, and prevents collisions when two same-type composites share a table.
-        GetColumnName(ownedType.FindProperty(nameof(TestAddress.Street))!)
+        GetColumnName(complexType.FindProperty(nameof(TestAddress.Street))!)
             .Should().Be("ShippingAddress_Street");
-        GetColumnName(ownedType.FindProperty(nameof(TestAddress.City))!)
+        GetColumnName(complexType.FindProperty(nameof(TestAddress.City))!)
             .Should().Be("ShippingAddress_City");
-        GetColumnName(ownedType.FindProperty(nameof(TestAddress.State))!)
+        GetColumnName(complexType.FindProperty(nameof(TestAddress.State))!)
             .Should().Be("ShippingAddress_State");
-        GetColumnName(ownedType.FindProperty(nameof(TestAddress.ZipCode))!)
+        GetColumnName(complexType.FindProperty(nameof(TestAddress.ZipCode))!)
             .Should().Be("ShippingAddress_ZipCode");
     }
 
     [Fact]
     public void RequiredAddress_ColumnsAreRequired()
     {
-        var ownedType = GetOwnedType<AddressEntity>(nameof(AddressEntity.ShippingAddress));
+        var complexType = GetComplexType<AddressEntity>(nameof(AddressEntity.ShippingAddress));
 
-        ownedType.FindProperty(nameof(TestAddress.Street))!.IsNullable.Should().BeFalse();
-        ownedType.FindProperty(nameof(TestAddress.City))!.IsNullable.Should().BeFalse();
-        ownedType.FindProperty(nameof(TestAddress.State))!.IsNullable.Should().BeFalse();
-        ownedType.FindProperty(nameof(TestAddress.ZipCode))!.IsNullable.Should().BeFalse();
+        complexType.FindProperty(nameof(TestAddress.Street))!.IsNullable.Should().BeFalse();
+        complexType.FindProperty(nameof(TestAddress.City))!.IsNullable.Should().BeFalse();
+        complexType.FindProperty(nameof(TestAddress.State))!.IsNullable.Should().BeFalse();
+        complexType.FindProperty(nameof(TestAddress.ZipCode))!.IsNullable.Should().BeFalse();
     }
 
     [Fact]
@@ -114,41 +113,40 @@ public partial class CompositeValueObjectConventionTests : IDisposable
     #region Maybe<composite VO> — nullable owned columns
 
     [Fact]
-    public void MaybeAddress_AutoMapped_AsOwnedType()
+    public void MaybeAddress_AutoMapped_AsOptionalComplexType()
     {
         var entityType = Context.Model.FindEntityType(typeof(MaybeAddressEntity))!;
-        // Maybe<T> ownership is created via the source-generated backing field
-        var navigation = entityType.FindNavigation("_shippingAddress");
+        // Maybe<T> is mapped via the source-generated backing field
+        var property = entityType.FindComplexProperty("_shippingAddress");
 
-        navigation.Should().NotBeNull();
-        navigation!.TargetEntityType.IsOwned().Should().BeTrue();
+        property.Should().NotBeNull();
+        property!.IsNullable.Should().BeTrue();
     }
 
     [Fact]
     public void MaybeAddress_ColumnsAreNullable()
     {
-        var ownedType = GetOwnedMaybeType<MaybeAddressEntity>("_shippingAddress");
+        var columns = GetComplexType<MaybeAddressEntity>("_shippingAddress").GetProperties()
+            .Select(p => ((IProperty)p).GetTableColumnMappings().Single().Column)
+            .ToList();
 
-        ownedType.FindProperty(nameof(TestAddress.Street))!.IsNullable.Should().BeTrue();
-        ownedType.FindProperty(nameof(TestAddress.City))!.IsNullable.Should().BeTrue();
-        ownedType.FindProperty(nameof(TestAddress.State))!.IsNullable.Should().BeTrue();
-        ownedType.FindProperty(nameof(TestAddress.ZipCode))!.IsNullable.Should().BeTrue();
+        columns.Should().HaveCount(4).And.OnlyContain(c => c.IsNullable);
     }
 
     [Fact]
     public void MaybeAddress_ColumnNaming_UsesOriginalPropertyPrefix()
     {
-        var ownedType = GetOwnedMaybeType<MaybeAddressEntity>("_shippingAddress");
+        var complexType = GetComplexType<MaybeAddressEntity>("_shippingAddress");
 
         // Convention should use the original property name "ShippingAddress" as the prefix,
         // not the backing field name "_shippingAddress"
-        GetColumnName(ownedType.FindProperty(nameof(TestAddress.Street))!)
+        GetColumnName(complexType.FindProperty(nameof(TestAddress.Street))!)
             .Should().Be("ShippingAddress_Street");
-        GetColumnName(ownedType.FindProperty(nameof(TestAddress.City))!)
+        GetColumnName(complexType.FindProperty(nameof(TestAddress.City))!)
             .Should().Be("ShippingAddress_City");
-        GetColumnName(ownedType.FindProperty(nameof(TestAddress.State))!)
+        GetColumnName(complexType.FindProperty(nameof(TestAddress.State))!)
             .Should().Be("ShippingAddress_State");
-        GetColumnName(ownedType.FindProperty(nameof(TestAddress.ZipCode))!)
+        GetColumnName(complexType.FindProperty(nameof(TestAddress.ZipCode))!)
             .Should().Be("ShippingAddress_ZipCode");
     }
 
@@ -194,20 +192,16 @@ public partial class CompositeValueObjectConventionTests : IDisposable
     #region Multiple composite VO properties on same entity
 
     [Fact]
-    public void MultipleAddresses_ProduceDistinctOwnedNavigations()
+    public void MultipleAddresses_ProduceDistinctComplexProperties()
     {
         var entityType = Context.Model.FindEntityType(typeof(MultiAddressEntity))!;
 
-        var billing = entityType.FindNavigation(nameof(MultiAddressEntity.BillingAddress));
-        var shipping = entityType.FindNavigation(nameof(MultiAddressEntity.ShippingAddress));
+        var billing = entityType.FindComplexProperty(nameof(MultiAddressEntity.BillingAddress));
+        var shipping = entityType.FindComplexProperty(nameof(MultiAddressEntity.ShippingAddress));
 
         billing.Should().NotBeNull();
         shipping.Should().NotBeNull();
-        billing!.TargetEntityType.IsOwned().Should().BeTrue();
-        shipping!.TargetEntityType.IsOwned().Should().BeTrue();
-
-        // Each navigation targets a distinct owned entity type instance
-        billing.TargetEntityType.Should().NotBeSameAs(shipping.TargetEntityType);
+        billing!.ComplexType.Should().NotBeSameAs(shipping!.ComplexType);
     }
 
     [Fact]
@@ -286,13 +280,12 @@ public partial class CompositeValueObjectConventionTests : IDisposable
     #region Composite VO containing a scalar VO
 
     [Fact]
-    public void CompositeContainingScalarVo_AutoMapped_AsOwnedType()
+    public void CompositeContainingScalarVo_AutoMapped_AsComplexType()
     {
         var entityType = Context.Model.FindEntityType(typeof(RichAddressEntity))!;
-        var navigation = entityType.FindNavigation(nameof(RichAddressEntity.Address));
 
-        navigation.Should().NotBeNull();
-        navigation!.TargetEntityType.IsOwned().Should().BeTrue();
+        entityType.GetNavigations().Should().BeEmpty();
+        entityType.FindComplexProperty(nameof(RichAddressEntity.Address)).Should().NotBeNull();
     }
 
     [Fact]
@@ -325,10 +318,9 @@ public partial class CompositeValueObjectConventionTests : IDisposable
     public void NestedComposite_RequiredAddressWithMoney_AutoMapped()
     {
         var entityType = Context.Model.FindEntityType(typeof(NestedCompositeEntity))!;
-        var navigation = entityType.FindNavigation(nameof(NestedCompositeEntity.Destination));
 
-        navigation.Should().NotBeNull();
-        navigation!.TargetEntityType.IsOwned().Should().BeTrue();
+        entityType.GetNavigations().Should().BeEmpty();
+        entityType.FindComplexProperty(nameof(NestedCompositeEntity.Destination)).Should().NotBeNull();
     }
 
     [Fact]
@@ -356,15 +348,15 @@ public partial class CompositeValueObjectConventionTests : IDisposable
     [Fact]
     public void RequiredNestedComposite_Money_UsesChainedPrefix()
     {
-        var ownedType = GetOwnedType<NestedCompositeEntity>(nameof(NestedCompositeEntity.Destination));
+        var complexType = GetComplexType<NestedCompositeEntity>(nameof(NestedCompositeEntity.Destination));
 
-        GetColumnName(ownedType.FindProperty(nameof(TestAddressWithMoney.Street))!)
+        GetColumnName(complexType.FindProperty(nameof(TestAddressWithMoney.Street))!)
             .Should().Be("Destination_Street");
-        GetColumnName(ownedType.FindProperty(nameof(TestAddressWithMoney.City))!)
+        GetColumnName(complexType.FindProperty(nameof(TestAddressWithMoney.City))!)
             .Should().Be("Destination_City");
 
         // The nested required Money chains the owner-navigation prefix, matching explicit OwnsOne.
-        var moneyType = ownedType.FindNavigation(nameof(TestAddressWithMoney.DeliveryFee))!.TargetEntityType;
+        var moneyType = complexType.FindComplexProperty(nameof(TestAddressWithMoney.DeliveryFee))!.ComplexType;
         GetColumnName(moneyType.FindProperty(nameof(Money.Amount))!)
             .Should().Be("Destination_DeliveryFee");
         GetColumnName(moneyType.FindProperty(nameof(Money.Currency))!)
@@ -372,36 +364,27 @@ public partial class CompositeValueObjectConventionTests : IDisposable
     }
 
     [Fact]
-    public void MaybeNestedComposite_ColumnsAreNotNullable_InSeparateTable()
+    public void MaybeNestedComposite_ColumnsAreNullable_InOwnerTable()
     {
-        var entityType = Context.Model.FindEntityType(typeof(MaybeNestedCompositeEntity))!;
-        var addressNav = entityType.FindNavigation("_destination");
-        addressNav.Should().NotBeNull();
+        var destination = GetComplexType<MaybeNestedCompositeEntity>("_destination");
+        var fee = destination.FindComplexProperty(nameof(TestAddressWithMoney.DeliveryFee))!.ComplexType;
 
-        var addressType = addressNav!.TargetEntityType;
+        var columns = destination.GetProperties().Concat(fee.GetProperties())
+            .Select(p => ((IProperty)p).GetTableColumnMappings().Single().Column)
+            .ToList();
 
-        // With separate-table strategy, columns stay NOT NULL because
-        // the row's existence indicates presence (no sentinel needed).
-        addressType.FindProperty(nameof(TestAddressWithMoney.Street))!.IsNullable.Should().BeFalse();
-        addressType.FindProperty(nameof(TestAddressWithMoney.City))!.IsNullable.Should().BeFalse();
-
-        // Nested Money columns are also NOT NULL in the separate table
-        var moneyNav = addressType.FindNavigation(nameof(TestAddressWithMoney.DeliveryFee));
-        moneyNav.Should().NotBeNull();
-        var moneyType = moneyNav!.TargetEntityType;
-        moneyType.FindProperty(nameof(Money.Amount))!.IsNullable.Should().BeFalse();
-        moneyType.FindProperty(nameof(Money.Currency))!.IsNullable.Should().BeFalse();
+        columns.Select(c => c.Name).Should().BeEquivalentTo(
+            "Destination_Street", "Destination_City", "Destination_DeliveryFee", "Destination_DeliveryFeeCurrency");
+        columns.Should().OnlyContain(c => c.IsNullable);
     }
 
     [Fact]
-    public void MaybeNestedComposite_UsesOwnTable()
+    public void MaybeNestedComposite_SharesOwnerTable()
     {
-        var entityType = Context.Model.FindEntityType(typeof(MaybeNestedCompositeEntity))!;
-        var addressNav = entityType.FindNavigation("_destination")!;
-        var addressType = addressNav.TargetEntityType;
+        var destination = GetComplexType<MaybeNestedCompositeEntity>("_destination");
 
-        // Should be in its own table, not table-split with the owner
-        addressType.GetTableName().Should().Be("MaybeNestedCompositeEntity_Destination");
+        var owner = Context.Model.FindEntityType(typeof(MaybeNestedCompositeEntity))!;
+        destination.GetTableName().Should().Be(owner.GetTableName());
     }
 
     [Fact]
@@ -475,9 +458,6 @@ public partial class CompositeValueObjectConventionTests : IDisposable
     [Fact]
     public void MaybeDateRange_WithValueTypeProperties_ModelBuildsSuccessfully()
     {
-        // DateRange has DateTime (non-nullable value type) properties.
-        // IsRequired(false) throws on value types, so the convention must
-        // fall back to the separate-table strategy.
         using var connection = new SqliteConnection("DataSource=:memory:");
         connection.Open();
 
@@ -489,9 +469,7 @@ public partial class CompositeValueObjectConventionTests : IDisposable
         context.Database.EnsureCreated();
 
         var entityType = context.Model.FindEntityType(typeof(MaybeDateRangeEntity))!;
-        var nav = entityType.FindNavigation("_availability");
-        nav.Should().NotBeNull();
-        nav!.TargetEntityType.IsOwned().Should().BeTrue();
+        entityType.FindComplexProperty("_availability")!.IsNullable.Should().BeTrue();
     }
 
     [Fact]
@@ -575,16 +553,10 @@ public partial class CompositeValueObjectConventionTests : IDisposable
 
     #region Helpers
 
-    private IReadOnlyEntityType GetOwnedType<TEntity>(string navigationName)
+    private IReadOnlyComplexType GetComplexType<TEntity>(string propertyName)
     {
         var entityType = Context.Model.FindEntityType(typeof(TEntity))!;
-        return entityType.FindNavigation(navigationName)!.TargetEntityType;
-    }
-
-    private IReadOnlyEntityType GetOwnedMaybeType<TEntity>(string backingFieldName)
-    {
-        var entityType = Context.Model.FindEntityType(typeof(TEntity))!;
-        return entityType.FindNavigation(backingFieldName)!.TargetEntityType;
+        return entityType.FindComplexProperty(propertyName)!.ComplexType;
     }
 
     // Resolves the ACTUAL table column name (the DDL EF Core emits), not the parameterless
@@ -811,16 +783,16 @@ public partial class CompositeValueObjectConventionTests : IDisposable
 
         using var context = new RequiredContactInfoDbContext(options);
 
-        var ownedType = context.Model.FindEntityType(typeof(RequiredContactInfoEntity))!
-            .FindNavigation(nameof(RequiredContactInfoEntity.Contact))!.TargetEntityType;
+        var complexType = context.Model.FindEntityType(typeof(RequiredContactInfoEntity))!
+            .FindComplexProperty(nameof(RequiredContactInfoEntity.Contact))!.ComplexType;
 
         // Required inner scalar → {Nav}_{Prop}; the Maybe<scalar> backing field (_phone) stays
         // nullable and becomes {Nav}__{field}, matching EF Core's owned-type table-splitting.
-        GetColumnName(ownedType.FindProperty(nameof(TestContactInfo.Name))!)
+        GetColumnName(complexType.FindProperty(nameof(TestContactInfo.Name))!)
             .Should().Be("Contact_Name");
 
-        var phone = ownedType.FindProperty("_phone")!;
-        GetColumnName(phone).Should().Be("Contact__phone");
+        var phone = complexType.FindProperty("_phone")!;
+        GetColumnName(phone).Should().Be("Contact_Phone");
         phone.IsNullable.Should().BeTrue();
     }
 
@@ -869,7 +841,7 @@ public partial class CompositeValueObjectConventionTests : IDisposable
         GetColumnName(ownedType.FindProperty(nameof(TestAddressWithMoney.Street))!)
             .Should().Be("Street");
 
-        var moneyType = ownedType.FindNavigation(nameof(TestAddressWithMoney.DeliveryFee))!.TargetEntityType;
+        var moneyType = ownedType.FindComplexProperty(nameof(TestAddressWithMoney.DeliveryFee))!.ComplexType;
         GetColumnName(moneyType.FindProperty(nameof(Money.Amount))!)
             .Should().Be("DeliveryFee");
         GetColumnName(moneyType.FindProperty(nameof(Money.Currency))!)

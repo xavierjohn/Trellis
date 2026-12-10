@@ -18,7 +18,7 @@ agent_description: "Shows a composite value object's domain model, typed factori
 
 - [Composite value object domain and persistence contract](#composite-value-object-domain-and-persistence-contract)
   - [Typed composite factories and property order](#typed-composite-factories-and-property-order)
-  - [EF ownership and materialization](#ef-ownership-and-materialization)
+  - [EF mapping and materialization](#ef-mapping-and-materialization)
 
 | Task within this recipe | Read |
 |---|---|
@@ -132,16 +132,16 @@ The typed factory preserves supplied scalar instances instead of reparsing them.
 
 For JSON calls, trailing optional parameters receive their declared defaults (`fieldName: null` here), not the live JSON parent path. The ASP collecting adapter rebases the resulting component pointers to the live path once. Keep the factory's default root-relative; manual callers can supply a parent explicitly.
 
-### EF ownership and materialization
+### EF mapping and materialization
 
 | Concern | Contract |
 |---|---|
-| Ownership discovery | `CompositeValueObjectConvention` discovers composites by **inheritance from `ValueObject`**, not `[OwnedEntity]`. The generated `ApplyTrellisConventionsFor<AppDbContext>()` follows reachable types from the context's `DbSet<T>` roots and registers scalar converters too. No manual `OwnsOne` or scalar `HasConversion` is needed for this address. |
+| Mapping discovery | `CompositeValueObjectConvention` discovers composites by **inheritance from `ValueObject`**, not `[OwnedEntity]`. The generated `ApplyTrellisConventionsFor<AppDbContext>()` follows reachable types from the context's `DbSet<T>` roots and registers scalar converters too. It maps them as EF Core complex types. No manual `ComplexProperty` or scalar `HasConversion` is needed for this address. |
 | Composite materialization | `[OwnedEntity]` generates the private parameterless constructor. Its class must be `partial` (`TRLS036`), inherit `ValueObject` (`TRLS038`), and declare no parameterless constructor (`TRLS037`, a warning: the generator skips emission instead of failing the build). Keep `{ get; private set; }`, not `init` (`TRLS022`). A mapped composite with neither a generated nor handwritten parameterless constructor fails at model-build with `TrellisPersistenceMappingException`. |
-| Aggregate materialization | EF cannot bind an owned navigation in a constructor. The separate `Customer(CustomerId id)` constructor below provides a materialization path. |
+| Aggregate materialization | EF cannot bind a composite value in a constructor. The separate `Customer(CustomerId id)` constructor below provides a materialization path. |
 | JSON validation | `[JsonConverter(typeof(CompositeValueObjectJsonConverter<ShippingAddress>))]` selects the primitive factory. Without the converter, JSON binding does not enforce this `TryCreate` contract. |
 
-**EF-free domain alternative.** `[OwnedEntity]` lives in `Trellis.EntityFrameworkCore`, so applying it introduces that dependency. To keep the value object EF-free, omit the attribute and write a private parameterless constructor yourself, as [Recipe 1](recipe-01-crud-aggregate.md)'s custom `Money` does. Convention-based ownership still works. Referencing the package analyzer-only (`OutputItemType="Analyzer" ReferenceOutputAssembly="false"`) supplies generators but does **not** make a layer applying `[OwnedEntity]` EF-free. See the [EF storage and migration guidance](../trellis-api-efcore.md#maybet-storage-owned-types-and-migrations).
+**EF-free domain alternative.** `[OwnedEntity]` lives in `Trellis.EntityFrameworkCore`, so applying it introduces that dependency. To keep the value object EF-free, omit the attribute and write a private parameterless constructor yourself, as [Recipe 1](recipe-01-crud-aggregate.md)'s custom `Money` does. Convention-based mapping still works. Referencing the package analyzer-only (`OutputItemType="Analyzer" ReferenceOutputAssembly="false"`) supplies generators but does **not** make a layer applying `[OwnedEntity]` EF-free. See the [EF storage and migration guidance](../trellis-api-efcore.md#value-object-storage-and-migrations).
 
 In the same namespace, add the owning aggregate and context:
 
@@ -177,7 +177,7 @@ public sealed partial class Customer : Aggregate<CustomerId>
             .Map(static (id, name, shipping) => new Customer(id, name, shipping));
 }
 
-// CONFIGURATION — note the absence of OwnsOne(c => c.ShippingAddress).
+// CONFIGURATION — note the absence of ComplexProperty(c => c.ShippingAddress).
 // CompositeValueObjectConvention discovers ValueObject types by inheritance
 // through the source-generated ApplyTrellisConventionsFor<TContext>() entry point.
 internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
@@ -206,14 +206,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 - Null-only required-field guards create errors only for missing values. `EnsureNotNullOrWhiteSpace("name", "Name is required.")` reports `value.not-null` for null names and `value.not-empty` for empty/whitespace names, without creating violations on success or trimming valid text.
 - The primitive and typed factories converge on one construction path. Scalar validation and missing-reference checks accumulate all field failures; additional composite rules belong in the typed factory, not a second transport-only implementation.
 - `CompositeValueObjectJsonConverter<T>` calls the primitive `TryCreate`, so an invalid `state` produces the same structured `Error.InvalidInput` the domain emits. Missing/null inner JSON fields fail *before* `TryCreate` runs. With `AddTrellisAspWithScalarValidation()` registered, ASP collecting adapters collect these failures without throwing; standalone deserialization rejects them with `TrellisJsonValidationException`.
-- `ApplyTrellisConventionsFor<AppDbContext>()` (or `ApplyTrellisConventions(assembly)`) removes the boilerplate `OwnsOne` call. You only need `OwnsOne` when you want to **override** the convention (custom column names, table splitting, indexes on inner properties).
+- `ApplyTrellisConventionsFor<AppDbContext>()` (or `ApplyTrellisConventions(assembly)`) removes the mapping boilerplate. Use `ComplexProperty` only to **override** the convention (column names, lengths), and `builder.HasIndex(c => c.ShippingAddress.Country)` to index a member.
+- The address has value semantics in the database too: one instance can be assigned to several properties or customers.
 
 **Storage shape.**
 
-The scalar interior properties are converted to primitive string columns, not nested owned navigations. Typing the fields does not change this address's storage or JSON shape.
+The scalar interior properties are converted to primitive string columns. Typing the fields does not change this address's storage or JSON shape.
 
 | Aggregate property | Storage |
 |---|---|
-| Required `ShippingAddress` (non-nullable) | Table-split: 5 columns on the `Customers` table — `ShippingAddress_Street`, `ShippingAddress_City`, `ShippingAddress_State`, `ShippingAddress_PostalCode`, `ShippingAddress_Country` (all `NOT NULL`). |
-| Optional `Maybe<ShippingAddress>` | `CompositeValueObjectConvention` **table-splits** it into the `Customers` table as **nullable** columns (`BillingAddress_Street`, …, all `NULL`-able); absence is encoded as all-null. It uses a **separate table** `{Owner}_{Property}` when the composite has **nested owned navigations** *or* a **non-nullable value-type inner property** — table-splitting can't represent either for an optional dependent (all-null columns would make existence ambiguous, and EF Core rejects making a non-nullable value-type column optional), so row existence encodes presence instead. See the storage rules in [trellis-api-efcore.md](../trellis-api-efcore.md#maybet-storage-owned-types-and-migrations) for the full decision matrix. |
+| Required `ShippingAddress` (non-nullable) | 5 columns on the `Customers` table — `ShippingAddress_Street`, `ShippingAddress_City`, `ShippingAddress_State`, `ShippingAddress_PostalCode`, `ShippingAddress_Country` (all `NOT NULL`). |
+| Optional `Maybe<ShippingAddress>` | **Nullable** columns on the `Customers` table (`BillingAddress_Street`, …); absence is encoded as all-null. See [value object storage](../trellis-api-efcore.md#value-object-storage-and-migrations) for the other shapes and for upgrading an existing database. |
 

@@ -735,8 +735,8 @@ On output, project the validated components back to the DTO.
 
 Persist that DTO/snapshot in an application-selected representation (for example JSON or
 separate records) and rehydrate through the factories. These types do **not** expose the
-parameterless constructors required for direct EF owned-type materialization; persist a
-separate storage representation rather than attaching them as owned navigations. There is
+parameterless constructors required for direct EF materialization; persist a
+separate storage representation rather than mapping them directly. There is
 no implicit single-string storage format or new EF helper. See Cookbook Recipe 13's DTO
 boundary guidance. Holidays, exceptions, booking capacity, recurrence engines, and
 next-transition queries are deliberately outside this API.

@@ -245,4 +245,4 @@ public static class Example
 
 - [trellis-api-primitives.md](trellis-api-primitives.md#base-class-hierarchy)
 - [trellis-api-core.md](trellis-api-core.md#domain-driven-design)
-- [trellis-api-efcore.md](trellis-api-efcore.md#maybet-storage-owned-types-and-migrations)
+- [trellis-api-efcore.md](trellis-api-efcore.md#value-object-storage-and-migrations)
