@@ -161,7 +161,7 @@ owns and disposes it. The helpers consume that registration and do not create or
 separate client. An externally created instance remains application-owned and must be
 disposed by the application.
 
-`AddAzureServiceBusIntegrationEventPublisher` **replaces** any existing `IIntegrationEventPublisher` registration rather than adding to it. In-process fan-out and broker publication are alternatives, not layers: registering both would deliver each event locally *and* over the wire, so a service subscribed to its own topic would handle everything twice. Replacing also makes the registration order-independent.
+`AddAzureServiceBusIntegrationEventPublisher` **replaces** existing unkeyed `IIntegrationEventPublisher` registrations and preserves keyed publishers. The outbox relay resolves the unkeyed publisher; broker publication replaces its default in-process fan-out rather than adding another destination.
 
 Do not combine Service Bus publication with [local inbox delivery](trellis-api-servicedefaults.md#local-inbox-delivery). The local opt-in rejects an earlier broker publisher at registration and a later replacement at host startup.
 

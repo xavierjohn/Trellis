@@ -15,15 +15,21 @@ public class AzureServiceBusRegistrationTests
     ]);
 
     [Fact]
-    public void AddPublisher_ReplacesAnyExistingPublisherRatherThanAddingToIt()
+    public async Task AddPublisher_ReplacesUnkeyedPublisherAndPreservesKeyedPublisher()
     {
         var services = new ServiceCollection();
+        var auditPublisher = new NoOpPublisher();
         services.AddSingleton<IIntegrationEventPublisher, NoOpPublisher>();
+        services.AddKeyedSingleton<IIntegrationEventPublisher>("audit", auditPublisher);
+        services.AddSingleton(_ => new ServiceBusClient(OfflineConnectionString));
+        services.AddLogging();
 
         services.AddAzureServiceBusIntegrationEventPublisher(Map);
 
-        services.Where(d => d.ServiceType == typeof(IIntegrationEventPublisher)).Should().ContainSingle();
-        Resolve<IIntegrationEventPublisher>(services).Should().BeOfType<ServiceBusIntegrationEventPublisher>();
+        await using var provider = services.BuildServiceProvider();
+        provider.GetServices<IIntegrationEventPublisher>().Should().ContainSingle()
+            .Which.Should().BeOfType<ServiceBusIntegrationEventPublisher>();
+        provider.GetKeyedService<IIntegrationEventPublisher>("audit").Should().BeSameAs(auditPublisher);
     }
 
     [Fact]

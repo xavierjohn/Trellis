@@ -49,7 +49,7 @@ builder.Services.AddAzureServiceBusIntegrationEventPublisher(
 
 That is the only change to a service that already has an outbox. The relay keeps draining rows; they now leave the process.
 
-This **replaces** the in-process publisher rather than adding to it. The two are alternatives, not layers — running both would deliver each event locally *and* over the wire, so a service subscribed to its own topic would handle everything twice.
+This **replaces** the unkeyed publisher used by the outbox relay. Service Bus publication and default in-process fan-out are alternatives; keyed publisher registrations are left alone.
 
 By default each contract gets its own topic, named after its wire name. Subscribers declare interest by subscribing to the topics they want rather than filtering everything. Use `TopicNameResolver` to prefix an environment segment or to collapse contracts onto a shared topic — and if you collapse them, filter each subscription on `sys.Label`, which always carries the wire name.
 

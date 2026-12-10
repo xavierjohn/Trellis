@@ -24,10 +24,9 @@ public static class AzureServiceBusServiceCollectionExtensions
     /// Publishes integration events to Azure Service Bus instead of to in-process handlers.
     /// </summary>
     /// <remarks>
-    /// This <b>replaces</b> any existing <see cref="IIntegrationEventPublisher"/> registration rather than
-    /// adding to it. In-process fan-out and broker publication are alternatives, not layers: registering both
-    /// would deliver each event locally <i>and</i> over the wire, so a service subscribed to its own topic
-    /// would handle everything twice. Replacing makes the choice explicit and order-independent.
+    /// This <b>replaces</b> existing unkeyed <see cref="IIntegrationEventPublisher"/> registrations.
+    /// Keyed publisher registrations are preserved and are not used by the outbox relay.
+    /// Broker publication and default in-process fan-out are alternative choices for the relay's publisher.
     /// </remarks>
     /// <param name="services">The service collection.</param>
     /// <param name="nameMap">Maps each event type to the wire name that names its topic.</param>

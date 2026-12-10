@@ -32,7 +32,7 @@ Consumers also require an `IInboxDispatcher`, normally from
 - Carries the producer's outbox row ID verbatim as the Service Bus `MessageId`.
 - Carries persisted business correlation and causation plus W3C traceparent/tracestate unchanged across retries; optional metadata remains absent on legacy messages.
 - Uses one topic per stable integration-event wire name by default.
-- Replaces the in-process publisher to prevent duplicate local and broker delivery.
+- Replaces the unkeyed publisher used by the outbox relay. Keyed publishers are preserved.
 - Settles messages from the inbox outcome: complete processed or duplicate messages, retry handler failures, and dead-letter unusable payloads.
 - Coordinates processor startup and shutdown; concurrent or repeated host stops share one cleanup, allowing in-flight handlers to settle before background-service cancellation. Caches first-caller cancellation without masking processor faults, and preserves both stop and disposal failures.
 
