@@ -28,7 +28,7 @@
     <PackageVersion Include="Asp.Versioning.Mvc.ApiExplorer" Version="10.2.1" />
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.12.0" />
     <!-- Shipped analyzers and generators must load in every supported compiler host, so do not exceed
-         the Roslyn in the global.json SDK floor (11.0.100 ships 5.12), or the Roslyn hosted by the
+         the Roslyn in the documented consumer SDK minimum (11.0.100 ships 5.12), or the Roslyn hosted by the
          DocFX version pinned in validate-documentation.yml. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0" />
