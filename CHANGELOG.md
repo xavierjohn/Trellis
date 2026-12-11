@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation - sharing a `Money` or composite value object instance
+
+Documentation and tests only. These are mapped as EF owned types, so reusing one instance across properties or entities can make
+`Add` or `SaveChanges` throw `InvalidOperationException`. The EF Core reference now says so: assign a copy, including nested values.
+
 ### Fixed - conditional requests on `QUERY`
 
 `EvaluatePreconditions()` now treats `QUERY` like `GET` and `HEAD`, as [RFC 10008](https://www.rfc-editor.org/rfc/rfc10008) specifies,
